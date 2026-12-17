@@ -1,0 +1,86 @@
+import { NextRequest } from "next/server";
+import { handler, ok, readJson, HttpError, clientKey, rateLimit, rateLimitResponse } from "@/lib/api";
+import { onboardingSchema } from "@/lib/validation";
+import { getCurrentUser } from "@/lib/auth";
+import { query, queryOne } from "@/lib/db";
+
+export const runtime = "nodejs";
+
+export const POST = handler(async (req: NextRequest) => {
+  if (!rateLimit(clientKey(req, "onboarding"), 20, 60_000)) return rateLimitResponse();
+
+  const user = await getCurrentUser();
+  if (!user) throw new HttpError(401, "You need to be signed in.", "unauthenticated");
+
+  const body = await readJson(req, onboardingSchema);
+
+  // Subjects must exist (and belong to the chosen exam when provided)
+  if (body.subjects.length > 0) {
+    const rows = await query<{ id: string }>(
+      `SELECT id FROM subjects WHERE id = ANY($1::uuid[])`,
+      [body.subjects],
+    );
+    if (rows.length !== body.subjects.length) {
+      throw new HttpError(400, "One or more selected subjects are invalid.", "bad_subjects");
+    }
+  }
+
+  await query(
+    `UPDATE profiles
+        SET display_name   = COALESCE(NULLIF($2, ''), display_name),
+            exam_track     = $3,
+            academic_level = COALESCE(NULLIF($4, ''), academic_level),
+            subjects       = $5::jsonb,
+            goals          = $6::jsonb,
+            timezone       = COALESCE(NULLIF($7, ''), timezone),
+            onboarded      = true,
+            updated_at     = now()
+      WHERE user_id = $1`,
+    [
+      user.id,
+      body.displayName ?? "",
+      body.examTrack,
+      body.academicLevel ?? "",
+      JSON.stringify(body.subjects),
+      JSON.stringify(body.goals),
+      body.timezone,
+    ],
+  );
+
+  // First study plan so the planner is never empty on day one
+  const existing = await queryOne(
+    `SELECT id FROM study_plans WHERE user_id = $1 AND archived_at IS NULL LIMIT 1`,
+    [user.id],
+  );
+  if (!existing) {
+    const start = new Date();
+    const end = new Date();
+    end.setDate(end.getDate() + 30);
+    const plan = await queryOne<{ id: string }>(
+      `INSERT INTO study_plans (user_id, title, start_date, end_date)
+       VALUES ($1, $2, $3::date, $4::date) RETURNING id`,
+      [user.id, "My 30-day preparation plan", start.toISOString().slice(0, 10), end.toISOString().slice(0, 10)],
+    );
+    if (plan) {
+      await query(
+        `INSERT INTO plan_tasks (plan_id, user_id, title, scheduled_date, duration_minutes)
+         VALUES ($1, $2, 'Take a diagnostic practice test', $3::date, 40)`,
+        [plan.id, user.id, start.toISOString().slice(0, 10)],
+      );
+      await query(
+        `INSERT INTO plan_tasks (plan_id, user_id, title, scheduled_date, duration_minutes)
+         VALUES ($1, $2, 'Review every topic you got wrong today', $3::date, 30)`,
+        [plan.id, user.id, new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)],
+      );
+    }
+  }
+
+  // Welcome notification
+  await query(
+    `INSERT INTO notifications (user_id, type, title, body, href)
+     VALUES ($1, 'welcome', 'Welcome to StudyForge', 'Run your first timed CBT to get a baseline score and personalised recommendations.', '/exams')`,
+    [user.id],
+  );
+
+  return ok({ ok: true, onboarded: true });
+});

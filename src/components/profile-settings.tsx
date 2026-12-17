@@ -1,0 +1,672 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  Button, ButtonLink,
+  Badge,
+  Alert,
+  Field,
+  Input,
+  Textarea,
+  Select,
+  Avatar,
+  Spinner,
+  Modal,
+} from "@/components/ui";
+import { cn } from "@/lib/utils";
+import {
+  Camera,
+  Save,
+  Target,
+  Clock,
+  Flame,
+  BookOpen,
+  Bookmark,
+  Users,
+  Trophy,
+  Shield,
+  LogOut,
+  KeyRound,
+  Globe,
+} from "lucide-react";
+
+/* =============================================================== profile */
+
+type ProfileData = {
+  email: string;
+  role: string;
+  profile: {
+    displayName: string;
+    avatarUrl: string | null;
+    bio: string | null;
+    examTrack: string | null;
+    academicLevel: string | null;
+    goals: string[];
+    streakDays: number;
+    locale: string;
+    timezone: string;
+    memberSince: string;
+  } | null;
+  stats: {
+    attempts: number;
+    answered: number;
+    correct: number;
+    accuracy: number;
+    avgPercent: number;
+    focusMinutes: number;
+    experience: number;
+    bookmarks: number;
+    rooms: number;
+  };
+};
+
+const LEVELS = ["JSS1", "JSS2", "JSS3", "SS1", "SS2", "SS3", "Graduate", "Other"];
+
+export function ProfileClient() {
+  const router = useRouter();
+  const [data, setData] = React.useState<ProfileData | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
+  const [saved, setSaved] = React.useState(false);
+  const [saving, setSaving] = React.useState(false);
+
+  const [displayName, setDisplayName] = React.useState("");
+  const [bio, setBio] = React.useState("");
+  const [avatarUrl, setAvatarUrl] = React.useState("");
+  const [examTrack, setExamTrack] = React.useState("");
+  const [academicLevel, setAcademicLevel] = React.useState("");
+  const [goals, setGoals] = React.useState<string[]>([]);
+  const [goalDraft, setGoalDraft] = React.useState("");
+
+  React.useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch("/api/profile");
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.error);
+        setData(d);
+        const p = d.profile;
+        setDisplayName(p?.displayName ?? "");
+        setBio(p?.bio ?? "");
+        setAvatarUrl(p?.avatarUrl ?? "");
+        setExamTrack(p?.examTrack ?? "");
+        setAcademicLevel(p?.academicLevel ?? "");
+        setGoals(p?.goals ?? []);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Could not load your profile.");
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
+
+  async function save() {
+    setSaving(true);
+    setSaved(false);
+    setError(null);
+    try {
+      const res = await fetch("/api/profile", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          displayName,
+          bio: bio || null,
+          avatarUrl: avatarUrl || null,
+          examTrack: examTrack || null,
+          academicLevel: academicLevel || null,
+          goals,
+        }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(d.error ?? "Could not save your profile.");
+        return;
+      }
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
+    } catch {
+      setError("Network problem — try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-3xl py-16">
+        <Spinner label="Loading profile…" />
+      </div>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div className="mx-auto max-w-3xl py-16">
+        <Alert onDismiss={() => setError(null)}>{error ?? "Not found."}</Alert>
+      </div>
+    );
+  }
+
+  const s = data.stats;
+  const streakDays = data.profile?.streakDays ?? 0;
+  const level =
+    s.experience >= 2000 ? "Expert" : s.experience >= 800 ? "Advanced" : s.experience >= 250 ? "Rising" : "Beginner";
+
+  return (
+    <div className="mx-auto max-w-3xl">
+      <h1 className="text-2xl font-semibold">Your profile</h1>
+      <p className="mt-1 text-sm text-ink-muted">How you appear across rooms, communities and the tutor.</p>
+
+      {error ? (
+        <div className="mt-4">
+          <Alert onDismiss={() => setError(null)}>{error}</Alert>
+        </div>
+      ) : null}
+      {saved ? (
+        <div className="mt-4">
+          <Alert tone="success">Profile saved.</Alert>
+        </div>
+      ) : null}
+
+      {/* header card */}
+      <div className="mt-5 overflow-hidden rounded-card border border-line bg-surface">
+        <div className="h-20 bg-gradient-to-r from-primary to-accent" aria-hidden />
+        <div className="flex flex-wrap items-end gap-4 px-5 pb-5">
+          <div className="-mt-9 rounded-full border-4 border-surface">
+            <Avatar name={displayName || data.email} src={avatarUrl || null} size={72} />
+          </div>
+          <div className="min-w-0 flex-1 pb-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="truncate text-lg font-semibold">{displayName || "Unnamed"}</h2>
+              <Badge tone="primary">
+                <Trophy className="h-3 w-3" aria-hidden />
+                {level}
+              </Badge>
+              {data.profile?.examTrack ? <Badge tone="accent">{data.profile.examTrack}</Badge> : null}
+            </div>
+            <p className="mt-0.5 text-xs text-ink-muted">
+              {data.email} · joined{" "}
+              {data.profile?.memberSince
+                ? new Date(data.profile.memberSince).toLocaleDateString()
+                : "recently"}
+              {streakDays > 0 ? ` · ${streakDays}-day streak` : ""}
+            </p>
+          </div>
+          <div className="flex gap-2 pb-1">
+            <Button variant="secondary" size="sm" onClick={() => void save()} loading={saving}>
+              <Save className="h-4 w-4" />
+              Save
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {/* stats */}
+      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        <StatTile icon={<Target className="h-4 w-4 text-primary" />} label="Accuracy" value={`${Math.round(s.accuracy * 100)}%`} sub={`${s.answered} answered`} />
+        <StatTile icon={<BookOpen className="h-4 w-4 text-accent" />} label="Attempts" value={String(s.attempts)} sub={`${Math.round(s.avgPercent)}% avg`} />
+        <StatTile icon={<Clock className="h-4 w-4 text-success" />} label="Focus" value={`${Math.round(s.focusMinutes / 60)}h`} sub={`${s.experience} XP`} />
+        <StatTile icon={<Bookmark className="h-4 w-4 text-warning" />} label="Bookmarks" value={String(s.bookmarks)} sub="saved questions" />
+        <StatTile icon={<Users className="h-4 w-4 text-primary" />} label="Rooms" value={String(s.rooms)} sub="joined" />
+        <StatTile icon={<Flame className="h-4 w-4 text-danger" />} label="Streak" value={`${streakDays}d`} sub="consecutive days" />
+      </div>
+
+      {/* edit form */}
+      <div className="mt-6 rounded-card border border-line bg-surface p-5">
+        <h3 className="text-sm font-semibold">Edit details</h3>
+        <div className="mt-4 space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Display name" htmlFor="pf-name">
+              <Input id="pf-name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={60} />
+            </Field>
+            <Field label="Profile image URL" htmlFor="pf-avatar">
+              <Input
+                id="pf-avatar"
+                value={avatarUrl}
+                onChange={(e) => setAvatarUrl(e.target.value)}
+                placeholder="https://…"
+                type="url"
+              />
+            </Field>
+          </div>
+
+          <Field label="Bio" htmlFor="pf-bio" hint="Shown on your community posts">
+            <Textarea
+              id="pf-bio"
+              value={bio}
+              onChange={(e) => setBio(e.target.value)}
+              rows={3}
+              maxLength={400}
+              placeholder="A line about what you're preparing for…"
+            />
+          </Field>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Exam track" htmlFor="pf-exam">
+              <Select id="pf-exam" value={examTrack} onChange={(e) => setExamTrack(e.target.value)}>
+                <option value="">Not set</option>
+                <option value="JAMB">JAMB / UTME</option>
+                <option value="WAEC">WAEC</option>
+                <option value="NECO">NECO</option>
+                <option value="NABTEB">NABTEB</option>
+                <option value="IJMB">IJMB</option>
+                <option value="JUPEB">JUPEB</option>
+                <option value="POST_UTME">Post-UTME</option>
+              </Select>
+            </Field>
+            <Field label="Academic level" htmlFor="pf-level">
+              <Select id="pf-level" value={academicLevel} onChange={(e) => setAcademicLevel(e.target.value)}>
+                <option value="">Not set</option>
+                {LEVELS.map((l) => (
+                  <option key={l} value={l}>
+                    {l}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+
+          <Field label="Goals" htmlFor="pf-goals" hint="Press Enter to add">
+            <div className="flex gap-2">
+              <Input
+                id="pf-goals"
+                value={goalDraft}
+                onChange={(e) => setGoalDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    const v = goalDraft.trim();
+                    if (v && !goals.includes(v) && goals.length < 10) {
+                      setGoals([...goals, v]);
+                      setGoalDraft("");
+                    }
+                  }
+                }}
+                placeholder="e.g. Score 300+ in JAMB"
+                maxLength={120}
+              />
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  const v = goalDraft.trim();
+                  if (v && !goals.includes(v) && goals.length < 10) {
+                    setGoals([...goals, v]);
+                    setGoalDraft("");
+                  }
+                }}
+              >
+                Add
+              </Button>
+            </div>
+          </Field>
+
+          {goals.length > 0 ? (
+            <ul className="flex flex-wrap gap-2">
+              {goals.map((g) => (
+                <li key={g}>
+                  <button
+                    type="button"
+                    onClick={() => setGoals(goals.filter((x) => x !== g))}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-primary-soft px-3 py-1 text-xs font-medium text-primary hover:bg-primary/15"
+                    aria-label={`Remove goal ${g}`}
+                  >
+                    {g}
+                    <span aria-hidden>×</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+
+          <div className="flex justify-end gap-2 border-t border-line pt-4">
+            <Button variant="secondary" onClick={() => router.push("/settings")}>
+              <Shield className="h-4 w-4" />
+              Account settings
+            </Button>
+            <Button onClick={save} loading={saving}>
+              <Save className="h-4 w-4" />
+              Save changes
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function StatTile({
+  icon,
+  label,
+  value,
+  sub,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  sub: string;
+}) {
+  return (
+    <div className="rounded-card border border-line bg-surface p-4">
+      <div className="flex items-center gap-2 text-xs font-medium text-ink-muted">
+        {icon}
+        {label}
+      </div>
+      <p className="mt-1.5 text-xl font-semibold">{value}</p>
+      <p className="text-[0.6875rem] text-ink-muted">{sub}</p>
+    </div>
+  );
+}
+
+/* ============================================================== settings */
+
+type SettingsData = {
+  email: string;
+  role: string;
+  locale: string;
+  timezone: string;
+  displayName: string;
+};
+
+const TIMEZONES = [
+  "Africa/Lagos",
+  "Africa/Accra",
+  "Africa/Nairobi",
+  "Africa/Johannesburg",
+  "Africa/Khartoum",
+  "Europe/London",
+  "America/New_York",
+  "Asia/Dubai",
+  "UTC",
+];
+
+export function SettingsClient() {
+  const router = useRouter();
+  const [data, setData] = React.useState<SettingsData | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
+  const [saved, setSaved] = React.useState(false);
+  const [saving, setSaving] = React.useState(false);
+
+  const [locale, setLocale] = React.useState("en-NG");
+  const [timezone, setTimezone] = React.useState("Africa/Lagos");
+
+  const [currentPassword, setCurrentPassword] = React.useState("");
+  const [newPassword, setNewPassword] = React.useState("");
+  const [confirmPassword, setConfirmPassword] = React.useState("");
+  const [pwError, setPwError] = React.useState<string | null>(null);
+  const [pwSaved, setPwSaved] = React.useState(false);
+  const [pwSaving, setPwSaving] = React.useState(false);
+  const [logoutOpen, setLogoutOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch("/api/settings");
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.error);
+        setData(d);
+        setLocale(d.locale);
+        setTimezone(d.timezone);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Could not load settings.");
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
+
+  async function savePrefs() {
+    setSaving(true);
+    setError(null);
+    setSaved(false);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ locale, timezone }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(d.error ?? "Could not save settings.");
+        return;
+      }
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
+    } catch {
+      setError("Network problem — try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function changePassword() {
+    setPwSaving(true);
+    setPwError(null);
+    setPwSaved(false);
+    if (newPassword !== confirmPassword) {
+      setPwError("New passwords do not match.");
+      setPwSaving(false);
+      return;
+    }
+    if (newPassword.length < 8) {
+      setPwError("New password must be at least 8 characters.");
+      setPwSaving(false);
+      return;
+    }
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setPwError(d.error ?? "Could not change the password.");
+        return;
+      }
+      setPwSaved(true);
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setTimeout(() => setPwSaved(false), 3000);
+    } catch {
+      setPwError("Network problem — try again.");
+    } finally {
+      setPwSaving(false);
+    }
+  }
+
+  async function logout() {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+    router.push("/");
+    router.refresh();
+  }
+
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-3xl py-16">
+        <Spinner label="Loading settings…" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-3xl">
+      <h1 className="text-2xl font-semibold">Settings</h1>
+      <p className="mt-1 text-sm text-ink-muted">Account, preferences and security.</p>
+
+      {error ? (
+        <div className="mt-4">
+          <Alert onDismiss={() => setError(null)}>{error}</Alert>
+        </div>
+      ) : null}
+
+      {/* account */}
+      <section className="mt-5 rounded-card border border-line bg-surface p-5">
+        <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+          <Shield className="h-4 w-4 text-primary" aria-hidden />
+          Account
+        </h2>
+        <dl className="mt-3 divide-y divide-line">
+          <Row label="Email" value={data?.email ?? "—"} />
+          <Row label="Display name" value={data?.displayName || "—"} />
+          <Row
+            label="Role"
+            value={
+              <Badge tone={data?.role === "admin" ? "danger" : data?.role === "moderator" ? "warning" : "neutral"}>
+                {data?.role ?? "student"}
+              </Badge>
+            }
+          />
+        </dl>
+        <div className="mt-4">
+          <ButtonLink href="/profile" variant="secondary" size="sm" icon={<Camera className="h-4 w-4" />}>
+            Edit profile
+          </ButtonLink>
+        </div>
+      </section>
+
+      {/* preferences */}
+      <section className="mt-4 rounded-card border border-line bg-surface p-5">
+        <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+          <Globe className="h-4 w-4 text-accent" aria-hidden />
+          Preferences
+        </h2>
+        {saved ? (
+          <div className="mt-3">
+            <Alert tone="success">Preferences saved.</Alert>
+          </div>
+        ) : null}
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <Field label="Language" htmlFor="st-locale">
+            <Select id="st-locale" value={locale} onChange={(e) => setLocale(e.target.value)}>
+              <option value="en-NG">English (Nigeria)</option>
+              <option value="en">English</option>
+              <option value="fr">French</option>
+              <option value="yo">Yoruba</option>
+              <option value="ha">Hausa</option>
+              <option value="ig">Igbo</option>
+            </Select>
+          </Field>
+          <Field label="Time zone" htmlFor="st-tz">
+            <Select id="st-tz" value={timezone} onChange={(e) => setTimezone(e.target.value)}>
+              {TIMEZONES.map((tz) => (
+                <option key={tz} value={tz}>
+                  {tz}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+        <div className="mt-4 flex justify-end">
+          <Button onClick={savePrefs} loading={saving}>
+            <Save className="h-4 w-4" />
+            Save preferences
+          </Button>
+        </div>
+      </section>
+
+      {/* password */}
+      <section className="mt-4 rounded-card border border-line bg-surface p-5">
+        <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+          <KeyRound className="h-4 w-4 text-warning" aria-hidden />
+          Change password
+        </h2>
+        {pwError ? (
+          <div className="mt-3">
+            <Alert onDismiss={() => setPwError(null)}>{pwError}</Alert>
+          </div>
+        ) : null}
+        {pwSaved ? (
+          <div className="mt-3">
+            <Alert tone="success">Password updated — other sessions were signed out.</Alert>
+          </div>
+        ) : null}
+        <div className="mt-4 grid gap-4 sm:grid-cols-3">
+          <Field label="Current password" htmlFor="pw-cur">
+            <Input
+              id="pw-cur"
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+            />
+          </Field>
+          <Field label="New password" htmlFor="pw-new">
+            <Input
+              id="pw-new"
+              type="password"
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+            />
+          </Field>
+          <Field label="Confirm new" htmlFor="pw-conf">
+            <Input
+              id="pw-conf"
+              type="password"
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+            />
+          </Field>
+        </div>
+        <div className="mt-4 flex justify-end">
+          <Button
+            onClick={changePassword}
+            loading={pwSaving}
+            disabled={!currentPassword || !newPassword || !confirmPassword}
+          >
+            Update password
+          </Button>
+        </div>
+      </section>
+
+      {/* danger zone */}
+      <section className="mt-4 rounded-card border border-danger/30 bg-danger/5 p-5">
+        <h2 className="text-sm font-semibold text-danger">Sign out</h2>
+        <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+          Ends this session on this device. Your data stays on your account.
+        </p>
+        <div className="mt-3">
+          <Button variant="secondary" onClick={() => setLogoutOpen(true)} icon={<LogOut className="h-4 w-4" />}>
+            Sign out
+          </Button>
+        </div>
+      </section>
+
+      <Modal
+        open={logoutOpen}
+        onClose={() => setLogoutOpen(false)}
+        title="Sign out of StudyForge?"
+        description="You can sign back in anytime with your email and password."
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setLogoutOpen(false)}>
+              Stay signed in
+            </Button>
+            <Button variant="danger" onClick={logout}>
+              <LogOut className="h-4 w-4" />
+              Sign out
+            </Button>
+          </>
+        }
+      >
+        <p className={cn("text-sm text-ink-muted")}>
+          Any focus timer running will be saved to your session history.
+        </p>
+      </Modal>
+    </div>
+  );
+}
+
+function Row({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between py-2.5">
+      <dt className="text-xs font-medium text-ink-muted">{label}</dt>
+      <dd className="text-sm">{value}</dd>
+    </div>
+  );
+}

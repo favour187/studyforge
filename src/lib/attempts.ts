@@ -1,0 +1,625 @@
+/**
+ * CBT attempt engine: build a question set, record answers, mark, analyse.
+ */
+import { query, queryOne, withTransaction } from "./db";
+import { HttpError } from "./api";
+import { clamp } from "./utils";
+
+export type AttemptStatus = "in_progress" | "submitted" | "abandoned";
+
+export type AttemptRow = {
+  id: string;
+  user_id: string;
+  exam_id: string;
+  mode: string;
+  status: AttemptStatus;
+  settings: {
+    questionIds?: string[];
+    subjects?: string[];
+    count?: number;
+    shuffle?: boolean;
+    title?: string;
+  };
+  total_questions: number;
+  answered_count: number;
+  correct_count: number;
+  incorrect_count: number;
+  skipped_count: number;
+  score_percent: number | null;
+  started_at: Date;
+  submitted_at: Date | null;
+  deadline_at: Date | null;
+  time_used_seconds: number | null;
+};
+
+export type QuestionOptionDto = { id: string; label: string; text: string };
+export type QuestionDto = {
+  id: string;
+  stem: string;
+  type: string;
+  difficulty: string;
+  topicId: string | null;
+  topicName: string | null;
+  subjectId: string;
+  subjectName: string;
+  options: QuestionOptionDto[];
+  explanation?: string | null;
+  hint?: string | null;
+  year?: number | null;
+  source?: string | null;
+};
+
+function shuffled<T>(arr: T[], seed: number): T[] {
+  // Deterministic PRNG (mulberry32) so a resumed attempt keeps its order
+  let a = seed >>> 0;
+  const rand = () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const out = [...arr];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+/** Select the question set for a new attempt. */
+async function pickQuestions(
+  examId: string,
+  subjectIds: string[],
+  count: number,
+  shuffle: boolean,
+): Promise<string[]> {
+  const params: unknown[] = [examId];
+  let filter = "";
+  if (subjectIds.length > 0) {
+    params.push(subjectIds);
+    filter = `AND q.subject_id = ANY($${params.length}::uuid[])`;
+  }
+  const rows = await query<{ id: string }>(
+    `SELECT q.id
+       FROM questions q
+      WHERE q.exam_id = $1 AND q.is_active ${filter}
+      ORDER BY q.created_at, q.id`,
+    params,
+  );
+  if (rows.length === 0) {
+    throw new HttpError(400, "No questions are available for this selection yet.", "no_questions");
+  }
+  let ids = rows.map((r) => r.id);
+  if (shuffle) ids = shuffled(ids, Date.now() ^ (Math.random() * 0xffffffff));
+  return ids.slice(0, Math.min(count, ids.length));
+}
+
+export async function startAttempt(
+  userId: string,
+  input: {
+    examId: string;
+    mode: "cbt" | "practice" | "custom" | "mock";
+    subjectIds?: string[];
+    questionCount?: number;
+    shuffle?: boolean;
+  },
+): Promise<{ attemptId: string; total: number }> {
+  const exam = await queryOne<{
+    id: string;
+    duration_minutes: number;
+    default_question_count: number;
+    name: string;
+  }>(`SELECT id, duration_minutes, default_question_count, name FROM examinations WHERE id = $1 AND is_active`, [
+    input.examId,
+  ]);
+  if (!exam) throw new HttpError(404, "Examination not found.", "not_found");
+
+  // A student may only have one live attempt per exam at a time
+  const live = await queryOne<{ id: string }>(
+    `SELECT id FROM exam_attempts
+      WHERE user_id = $1 AND exam_id = $2 AND status = 'in_progress'
+      ORDER BY started_at DESC LIMIT 1`,
+    [userId, exam.id],
+  );
+
+  const count = clamp(
+    input.questionCount ?? exam.default_question_count,
+    5,
+    200,
+  );
+  const questionIds = await pickQuestions(exam.id, input.subjectIds ?? [], count, input.shuffle !== false);
+
+  if (live) {
+    // Replace the stale attempt's question set with the fresh selection
+    await query(
+      `UPDATE exam_attempts
+          SET settings = $2::jsonb, total_questions = $3, started_at = now(),
+              deadline_at = now() + ($4 || ' minutes')::interval, answered_count = 0
+        WHERE id = $1`,
+      [live.id, JSON.stringify({ questionIds, subjects: input.subjectIds ?? [], count, shuffle: input.shuffle !== false, title: exam.name }), questionIds.length, String(exam.duration_minutes)],
+    );
+    await query(`DELETE FROM attempt_answers WHERE attempt_id = $1`, [live.id]);
+    return { attemptId: live.id, total: questionIds.length };
+  }
+
+  const duration = input.mode === "practice" ? Math.max(exam.duration_minutes, 60) : exam.duration_minutes;
+  const row = await queryOne<{ id: string }>(
+    `INSERT INTO exam_attempts (user_id, exam_id, mode, settings, total_questions, deadline_at)
+     VALUES ($1,$2,$3,$4::jsonb,$5, now() + ($6 || ' minutes')::interval)
+     RETURNING id`,
+    [
+      userId,
+      exam.id,
+      input.mode,
+      JSON.stringify({ questionIds, subjects: input.subjectIds ?? [], count, shuffle: input.shuffle !== false, title: exam.name }),
+      questionIds.length,
+      String(duration),
+    ],
+  );
+  if (!row) throw new HttpError(500, "Could not start the attempt.");
+  return { attemptId: row.id, total: questionIds.length };
+}
+
+/** Load the questions of an attempt for the CBT UI (without answers). */
+export async function loadAttemptQuestions(attempt: AttemptRow): Promise<QuestionDto[]> {
+  const ids = attempt.settings.questionIds ?? [];
+  if (ids.length === 0) return [];
+  const rows = await query<{
+    id: string;
+    stem: string;
+    type: string;
+    difficulty: string;
+    topic_id: string | null;
+    topic_name: string | null;
+    subject_id: string;
+    subject_name: string;
+    year: number | null;
+    source: string | null;
+    option_id: string;
+    label: string;
+    text: string;
+  }>(
+    `SELECT q.id, q.stem, q.type, q.difficulty, q.topic_id, t.name AS topic_name,
+            q.subject_id, s.name AS subject_name, q.year, q.source,
+            o.id AS option_id, o.label, o.text
+       FROM questions q
+       JOIN subjects s ON s.id = q.subject_id
+       LEFT JOIN topics t ON t.id = q.topic_id
+       JOIN question_options o ON o.question_id = q.id
+      WHERE q.id = ANY($1::uuid[]) AND q.is_active
+      ORDER BY o.position`,
+    [ids],
+  );
+
+  const byQuestion = new Map<string, QuestionDto>();
+  for (const r of rows) {
+    let q = byQuestion.get(r.id);
+    if (!q) {
+      q = {
+        id: r.id,
+        stem: r.stem,
+        type: r.type,
+        difficulty: r.difficulty,
+        topicId: r.topic_id,
+        topicName: r.topic_name,
+        subjectId: r.subject_id,
+        subjectName: r.subject_name,
+        options: [],
+        year: r.year,
+        source: r.source,
+      };
+      byQuestion.set(r.id, q);
+    }
+    q.options.push({ id: r.option_id, label: r.label, text: r.text });
+  }
+
+  // Preserve the stored order
+  return ids.map((id) => byQuestion.get(id)).filter((q): q is QuestionDto => Boolean(q));
+}
+
+/** Record (or update) a single answer while the attempt is live. */
+export async function saveAnswer(
+  userId: string,
+  attemptId: string,
+  input: { questionId: string; optionId: string | null; timeSpentMs: number },
+): Promise<{ answered: number }> {
+  const attempt = await queryOne<AttemptRow>(
+    `SELECT * FROM exam_attempts WHERE id = $1 AND user_id = $2`,
+    [attemptId, userId],
+  );
+  if (!attempt) throw new HttpError(404, "Attempt not found.", "not_found");
+  if (attempt.status !== "in_progress") {
+    throw new HttpError(409, "This attempt has already been submitted.", "already_submitted");
+  }
+  if (attempt.deadline_at && attempt.deadline_at.getTime() < Date.now()) {
+    // Time is up — auto-submit rather than silently accepting answers
+    await submitAttempt(userId, attemptId, { timedOut: true });
+    throw new HttpError(409, "Time expired — your attempt was submitted automatically.", "expired");
+  }
+  if (!(attempt.settings.questionIds ?? []).includes(input.questionId)) {
+    throw new HttpError(400, "That question is not part of this attempt.", "bad_question");
+  }
+
+  await query(
+    `INSERT INTO attempt_answers (attempt_id, question_id, option_id, time_spent_ms, answered_at)
+     VALUES ($1,$2,$3,$4, now())
+     ON CONFLICT (attempt_id, question_id) DO UPDATE SET
+       option_id = EXCLUDED.option_id,
+       time_spent_ms = attempt_answers.time_spent_ms + EXCLUDED.time_spent_ms,
+       answered_at = now()`,
+    [attemptId, input.questionId, input.optionId, input.timeSpentMs],
+  );
+
+  const agg = await queryOne<{ answered: number }>(
+    `SELECT count(*)::int AS answered FROM attempt_answers
+      WHERE attempt_id = $1 AND option_id IS NOT NULL`,
+    [attemptId],
+  );
+  const answered = agg?.answered ?? 0;
+  await query(`UPDATE exam_attempts SET answered_count = $2 WHERE id = $1`, [attemptId, answered]);
+  return { answered };
+}
+
+export type SubjectBreakdown = {
+  subjectId: string;
+  subjectName: string;
+  total: number;
+  correct: number;
+  incorrect: number;
+  skipped: number;
+  percent: number;
+};
+
+export type TopicBreakdown = {
+  topicId: string;
+  topicName: string;
+  subjectName: string;
+  total: number;
+  correct: number;
+  percent: number;
+};
+
+export type SubmitResult = {
+  attemptId: string;
+  score: number;
+  total: number;
+  percent: number;
+  correct: number;
+  incorrect: number;
+  skipped: number;
+  timeUsedSeconds: number;
+  bySubject: SubjectBreakdown[];
+  byTopic: TopicBreakdown[];
+  passed: boolean;
+};
+
+/** Mark the attempt, persist results, and write analytics rows. */
+export async function submitAttempt(
+  userId: string,
+  attemptId: string,
+  opts: { timedOut?: boolean } = {},
+): Promise<SubmitResult> {
+  const attempt = await queryOne<AttemptRow>(
+    `SELECT * FROM exam_attempts WHERE id = $1 AND user_id = $2`,
+    [attemptId, userId],
+  );
+  if (!attempt) throw new HttpError(404, "Attempt not found.", "not_found");
+  if (attempt.status === "submitted") {
+    // Idempotent: return the existing result instead of re-marking
+    return loadResult(userId, attemptId);
+  }
+
+  const ids = attempt.settings.questionIds ?? [];
+
+  const marked = await withTransaction(async (tx) => {
+    // Join every question with its chosen option and the correct option
+    const { rows: qrows } = await tx.query<{
+      question_id: string;
+      option_id: string | null;
+      correct_option_id: string;
+      subject_id: string;
+      subject_name: string;
+      topic_id: string | null;
+      topic_name: string | null;
+      points: number;
+      time_spent_ms: number | null;
+    }>(
+      `SELECT q.id AS question_id,
+              a.option_id,
+              (SELECT o2.id FROM question_options o2 WHERE o2.question_id = q.id AND o2.is_correct LIMIT 1) AS correct_option_id,
+              q.subject_id, s.name AS subject_name, q.topic_id, t.name AS topic_name,
+              q.points, a.time_spent_ms
+         FROM questions q
+         JOIN subjects s ON s.id = q.subject_id
+         LEFT JOIN topics t ON t.id = q.topic_id
+         LEFT JOIN attempt_answers a ON a.question_id = q.id AND a.attempt_id = $2
+        WHERE q.id = ANY($1::uuid[])
+        ORDER BY array_position($1::uuid[], q.id)`,
+      [ids, attemptId],
+    );
+
+    let correct = 0;
+    let incorrect = 0;
+    let skipped = 0;
+    let timeUsedMs = 0;
+
+    const subjMap = new Map<string, SubjectBreakdown>();
+    const topMap = new Map<string, TopicBreakdown & { subjectName2?: string }>();
+
+    for (const r of qrows) {
+      const answered = r.option_id !== null;
+      const isCorrect = answered && r.option_id === r.correct_option_id;
+      if (!answered) skipped++;
+      else if (isCorrect) correct++;
+      else incorrect++;
+      timeUsedMs += r.time_spent_ms ?? 0;
+
+      await tx.query(
+        `INSERT INTO attempt_answers (attempt_id, question_id, option_id, is_correct, time_spent_ms, answered_at)
+         VALUES ($1,$2,$3,$4,$5, CASE WHEN $3::uuid IS NULL THEN NULL ELSE now() END)
+         ON CONFLICT (attempt_id, question_id) DO UPDATE SET is_correct = EXCLUDED.is_correct`,
+        [attemptId, r.question_id, r.option_id, isCorrect, r.time_spent_ms ?? 0],
+      );
+
+      // Analytics history (only meaningful events: answered questions)
+      if (answered) {
+        await tx.query(
+          `INSERT INTO question_attempts
+             (user_id, question_id, subject_id, topic_id, attempt_id, selected_option_id, is_correct, context, time_spent_ms)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+          [userId, r.question_id, r.subject_id, r.topic_id, attemptId, r.option_id, isCorrect,
+           attempt.mode === "cbt" || attempt.mode === "mock" ? "cbt" : "practice",
+           r.time_spent_ms ?? 0],
+        );
+      }
+
+      // Subject rollup
+      let sb = subjMap.get(r.subject_id);
+      if (!sb) {
+        sb = { subjectId: r.subject_id, subjectName: r.subject_name, total: 0, correct: 0, incorrect: 0, skipped: 0, percent: 0 };
+        subjMap.set(r.subject_id, sb);
+      }
+      sb.total++;
+      if (isCorrect) sb.correct++;
+      else if (answered) sb.incorrect++;
+      else sb.skipped++;
+
+      // Topic rollup
+      if (r.topic_id) {
+        let tb = topMap.get(r.topic_id);
+        if (!tb) {
+          tb = { topicId: r.topic_id, topicName: r.topic_name ?? "Topic", subjectName: r.subject_name, total: 0, correct: 0, percent: 0 };
+          topMap.set(r.topic_id, tb);
+        }
+        tb.total++;
+        if (isCorrect) tb.correct++;
+      }
+    }
+
+    const total = qrows.length;
+    const percent = total > 0 ? Math.round((correct / total) * 10000) / 100 : 0;
+    const exam = await tx.query<{ passing_score: number }>(
+      `SELECT passing_score FROM examinations WHERE id = $1`, [attempt.exam_id],
+    );
+    const passing = exam.rows[0]?.passing_score ?? 50;
+
+    const elapsedSeconds = attempt.deadline_at
+      ? Math.min(
+          Math.round((Date.now() - attempt.started_at.getTime()) / 1000),
+          Math.round((attempt.deadline_at.getTime() - attempt.started_at.getTime()) / 1000),
+        )
+      : Math.round((Date.now() - attempt.started_at.getTime()) / 1000);
+
+    await tx.query(
+      `UPDATE exam_attempts
+          SET status = 'submitted', submitted_at = now(),
+              correct_count = $2, incorrect_count = $3, skipped_count = $4,
+              answered_count = $5, total_questions = $6, score_percent = $7,
+              time_used_seconds = $8
+        WHERE id = $1`,
+      [attemptId, correct, incorrect, skipped, correct + incorrect, total, percent, elapsedSeconds],
+    );
+
+    for (const s of subjMap.values()) s.percent = s.total > 0 ? Math.round((s.correct / s.total) * 100) : 0;
+    for (const t of topMap.values()) t.percent = t.total > 0 ? Math.round((t.correct / t.total) * 100) : 0;
+
+    // Update streak / activity on the profile
+    await tx.query(
+      `UPDATE profiles
+          SET last_active_on = CURRENT_DATE,
+              streak_days = CASE
+                WHEN last_active_on = CURRENT_DATE THEN streak_days
+                WHEN last_active_on = CURRENT_DATE - 1 THEN streak_days + 1
+                ELSE 1
+              END
+        WHERE user_id = $1`,
+      [userId],
+    );
+
+    // Generate an insight when a topic is clearly weak (>=3 questions, <50%)
+    for (const t of topMap.values()) {
+      if (t.total >= 3 && t.percent < 50) {
+        await tx.query(
+          `INSERT INTO ai_insights (user_id, kind, subject_id, topic_id, payload)
+           SELECT $1, 'weak_topic', q.subject_id, q.topic_id,
+                  jsonb_build_object('topicName', $2, 'subjectName', $3, 'percent', $4, 'total', $5)
+             FROM questions q WHERE q.topic_id = $6 LIMIT 1`,
+          [userId, t.topicName, t.subjectName, t.percent, t.total, t.topicId],
+        );
+      }
+    }
+
+    return {
+      attemptId,
+      score: correct,
+      total,
+      percent,
+      correct,
+      incorrect,
+      skipped,
+      timeUsedSeconds: elapsedSeconds,
+      bySubject: [...subjMap.values()].sort((a, b) => b.percent - a.percent),
+      byTopic: [...topMap.values()].sort((a, b) => a.percent - b.percent),
+      passed: percent >= passing,
+    };
+  });
+
+  return marked;
+}
+
+/** Read a submitted attempt's result without re-marking. */
+export async function loadResult(userId: string, attemptId: string): Promise<SubmitResult> {
+  const attempt = await queryOne<AttemptRow>(
+    `SELECT * FROM exam_attempts WHERE id = $1 AND user_id = $2`,
+    [attemptId, userId],
+  );
+  if (!attempt) throw new HttpError(404, "Attempt not found.", "not_found");
+
+  const rows = await query<{
+    question_id: string;
+    is_correct: boolean | null;
+    option_id: string | null;
+    subject_id: string;
+    subject_name: string;
+    topic_id: string | null;
+    topic_name: string | null;
+  }>(
+    `SELECT q.id AS question_id, a.is_correct, a.option_id,
+            q.subject_id, s.name AS subject_name, q.topic_id, t.name AS topic_name
+       FROM questions q
+       JOIN subjects s ON s.id = q.subject_id
+       LEFT JOIN topics t ON t.id = q.topic_id
+       LEFT JOIN attempt_answers a ON a.question_id = q.id AND a.attempt_id = $2
+      WHERE q.id = ANY($1::uuid[])`,
+    [attempt.settings.questionIds ?? [], attemptId],
+  );
+
+  const subjMap = new Map<string, SubjectBreakdown>();
+  const topMap = new Map<string, TopicBreakdown>();
+  let correct = 0;
+  let incorrect = 0;
+  let skipped = 0;
+
+  for (const r of rows) {
+    const answered = r.option_id !== null;
+    const isCorrect = answered && r.is_correct === true;
+    if (!answered) skipped++;
+    else if (isCorrect) correct++;
+    else incorrect++;
+
+    let sb = subjMap.get(r.subject_id);
+    if (!sb) {
+      sb = { subjectId: r.subject_id, subjectName: r.subject_name, total: 0, correct: 0, incorrect: 0, skipped: 0, percent: 0 };
+      subjMap.set(r.subject_id, sb);
+    }
+    sb.total++;
+    if (isCorrect) sb.correct++;
+    else if (answered) sb.incorrect++;
+    else sb.skipped++;
+
+    if (r.topic_id) {
+      let tb = topMap.get(r.topic_id);
+      if (!tb) {
+        tb = { topicId: r.topic_id, topicName: r.topic_name ?? "Topic", subjectName: r.subject_name, total: 0, correct: 0, percent: 0 };
+        topMap.set(r.topic_id, tb);
+      }
+      tb.total++;
+      if (isCorrect) tb.correct++;
+    }
+  }
+
+  const total = rows.length;
+  const percent = attempt.score_percent ?? (total > 0 ? Math.round((correct / total) * 10000) / 100 : 0);
+  for (const s of subjMap.values()) s.percent = s.total > 0 ? Math.round((s.correct / s.total) * 100) : 0;
+  for (const t of topMap.values()) t.percent = t.total > 0 ? Math.round((t.correct / t.total) * 100) : 0;
+
+  const exam = await queryOne<{ passing_score: number }>(
+    `SELECT passing_score FROM examinations WHERE id = $1`, [attempt.exam_id],
+  );
+
+  return {
+    attemptId,
+    score: correct,
+    total,
+    percent,
+    correct,
+    incorrect,
+    skipped,
+    timeUsedSeconds: attempt.time_used_seconds ?? 0,
+    bySubject: [...subjMap.values()].sort((a, b) => b.percent - a.percent),
+    byTopic: [...topMap.values()].sort((a, b) => a.percent - b.percent),
+    passed: percent >= (exam?.passing_score ?? 50),
+  };
+}
+
+/** Per-question review (correct answers + explanations) for a submitted attempt. */
+export async function loadReview(userId: string, attemptId: string) {
+  const attempt = await queryOne<AttemptRow>(
+    `SELECT * FROM exam_attempts WHERE id = $1 AND user_id = $2`,
+    [attemptId, userId],
+  );
+  if (!attempt) throw new HttpError(404, "Attempt not found.", "not_found");
+  if (attempt.status !== "submitted") throw new HttpError(409, "Attempt is not finished yet.", "not_submitted");
+
+  const ids = attempt.settings.questionIds ?? [];
+  const rows = await query<{
+    id: string;
+    stem: string;
+    explanation: string | null;
+    hint: string | null;
+    subject_name: string;
+    topic_name: string | null;
+    difficulty: string;
+    selected_option_id: string | null;
+    is_correct: boolean | null;
+    option_id: string;
+    label: string;
+    text: string;
+    is_correct_option: boolean;
+  }>(
+    `SELECT q.id, q.stem, q.explanation, q.hint, s.name AS subject_name, t.name AS topic_name, q.difficulty,
+            a.option_id AS selected_option_id, a.is_correct,
+            o.id AS option_id, o.label, o.text, o.is_correct AS is_correct_option
+       FROM questions q
+       JOIN subjects s ON s.id = q.subject_id
+       LEFT JOIN topics t ON t.id = q.topic_id
+       LEFT JOIN attempt_answers a ON a.question_id = q.id AND a.attempt_id = $2
+       JOIN question_options o ON o.question_id = q.id
+      WHERE q.id = ANY($1::uuid[])
+      ORDER BY array_position($1::uuid[], q.id), o.position`,
+    [ids, attemptId],
+  );
+
+  type ReviewItem = QuestionDto & {
+    selectedOptionId: string | null;
+    isCorrect: boolean | null;
+    correctOptionIds: string[];
+  };
+  const map = new Map<string, ReviewItem>();
+  for (const r of rows) {
+    let q = map.get(r.id);
+    if (!q) {
+      q = {
+        id: r.id,
+        stem: r.stem,
+        type: "mcq",
+        difficulty: r.difficulty,
+        topicId: null,
+        topicName: r.topic_name,
+        subjectId: "",
+        subjectName: r.subject_name,
+        options: [],
+        explanation: r.explanation,
+        hint: r.hint,
+        selectedOptionId: r.selected_option_id,
+        isCorrect: r.is_correct,
+        correctOptionIds: [],
+      };
+      map.set(r.id, q);
+    }
+    q.options.push({ id: r.option_id, label: r.label, text: r.text });
+    if (r.is_correct_option) q.correctOptionIds.push(r.option_id);
+  }
+  return [...map.values()];
+}

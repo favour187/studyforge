@@ -1,0 +1,489 @@
+/**
+ * Platform-agnostic realtime core.
+ *
+ * Responsibilities:
+ *  - authenticate a connection (session cookie → user)
+ *  - subscribe/unsubscribe rooms and assemble room state from Postgres
+ *  - persist chat messages and whiteboard operations (single source of truth)
+ *  - fan out events to the local transport (Node WS server / Durable Object)
+ *
+ * The transport supplies two functions: `sendTo(socket)` and `broadcast(room)`.
+ * Both the Node WS server and a Cloudflare Durable Object implementation reuse
+ * this file, so message handling is written exactly once.
+ */
+import { query, queryOne, withTransaction } from "@/lib/db";
+import { getUserByToken } from "@/lib/auth";
+import type {
+  ClientMessage,
+  Participant,
+  RoomMessage,
+  RoomState,
+  ServerMessage,
+  WbOp,
+  PersistedWbOp,
+} from "./types";
+
+export type Connection = {
+  id: string;
+  userId: string;
+  displayName: string;
+  avatarUrl: string | null;
+  rooms: Set<string>;
+  send: (msg: ServerMessage) => void;
+  close: (code?: number, reason?: string) => void;
+};
+
+export type Transport = {
+  /** Deliver to one connection. */
+  send: (conn: Connection, msg: ServerMessage) => void;
+  /** Deliver to every connection currently subscribed to a room (optionally skip one). */
+  broadcast: (room: string, msg: ServerMessage, exceptConnId?: string) => void;
+  /** All connections (for presence bookkeeping). */
+  connections: () => Iterable<Connection>;
+};
+
+const TYPING_COOLDOWN_MS = 2000;
+const lastTypingSent = new Map<string, number>();
+
+/* ------------------------------------------------------------ authentication */
+
+export async function authenticate(token: string | undefined | null) {
+  if (!token) return null;
+  const user = await getUserByToken(token);
+  if (!user) return null;
+  return user;
+}
+
+/* ---------------------------------------------------------------- room state */
+
+export async function loadRoomState(roomId: string, userId: string): Promise<RoomState | null> {
+  const room = await queryOne<{
+    id: string;
+    name: string;
+    owner_id: string;
+    archived_at: Date | null;
+    visibility: string;
+    focused_question_id: string | null;
+  }>(`SELECT id, name, owner_id, archived_at, visibility, focused_question_id FROM study_rooms WHERE id = $1`, [
+    roomId,
+  ]);
+  if (!room) return null;
+
+  // Access: owner, active participant, or a public room anyone can peek into
+  const membership = await queryOne<{ role: Participant["role"]; status: string }>(
+    `SELECT role, status FROM room_participants WHERE room_id = $1 AND user_id = $2`,
+    [roomId, userId],
+  );
+  const isMember = membership?.status === "active";
+  if (!isMember && room.visibility !== "public" && room.owner_id !== userId) {
+    return null;
+  }
+
+  const [participants, messages, ops, focused] = await Promise.all([
+    query<{
+      user_id: string;
+      display_name: string;
+      avatar_url: string | null;
+      role: Participant["role"];
+      joined_at: Date;
+    }>(
+      `SELECT p.user_id, pr.display_name, pr.avatar_url, p.role, p.joined_at
+         FROM room_participants p
+         JOIN profiles pr ON pr.user_id = p.user_id
+        WHERE p.room_id = $1 AND p.status = 'active'
+        ORDER BY p.joined_at ASC`,
+      [roomId],
+    ),
+    query<{
+      id: string;
+      user_id: string | null;
+      display_name: string | null;
+      avatar_url: string | null;
+      kind: RoomMessage["kind"];
+      body: string;
+      payload: Record<string, unknown>;
+      created_at: Date;
+    }>(
+      `SELECT m.id, m.user_id, pr.display_name, pr.avatar_url, m.kind, m.body, m.payload, m.created_at
+         FROM room_messages m
+         LEFT JOIN profiles pr ON pr.user_id = m.user_id
+        WHERE m.room_id = $1
+        ORDER BY m.created_at DESC
+        LIMIT 60`,
+      [roomId],
+    ),
+    query<{ seq: number; type: string; payload: Record<string, unknown>; actor_id: string | null; created_at: Date }>(
+      `SELECT seq, type, payload, actor_id, created_at
+         FROM whiteboard_events
+        WHERE doc_id = (SELECT id FROM whiteboard_documents WHERE room_id = $1)
+        ORDER BY seq ASC
+        LIMIT 3000`,
+      [roomId],
+    ),
+    room.focused_question_id
+      ? queryOne<{
+          id: string;
+          stem: string;
+          subject_name: string;
+        }>(`SELECT q.id, q.stem, s.name AS subject_name FROM questions q JOIN subjects s ON s.id = q.subject_id WHERE q.id = $1`, [
+            room.focused_question_id,
+          ])
+      : Promise.resolve(null),
+  ]);
+
+  const online = new Map<string, boolean>();
+
+  // Focused question options
+  let focusedQuestion: RoomState["focusedQuestion"] = null;
+  if (focused) {
+    const options = await query<{ id: string; label: string; text: string }>(
+      `SELECT id, label, text FROM question_options WHERE question_id = $1 ORDER BY position`,
+      [focused.id],
+    );
+    focusedQuestion = { id: focused.id, stem: focused.stem, subjectName: focused.subject_name, options };
+  }
+
+  return {
+    roomId: room.id,
+    name: room.name,
+    participants: participants.map((p) => ({
+      userId: p.user_id,
+      displayName: p.display_name,
+      avatarUrl: p.avatar_url,
+      role: p.role,
+      online: online.get(p.user_id) ?? false,
+    })),
+    messages: messages
+      .map((m) => ({
+        id: m.id,
+        roomId,
+        userId: m.user_id,
+        displayName: m.display_name ?? "Deleted user",
+        avatarUrl: m.avatar_url,
+        kind: m.kind,
+        body: m.body,
+        payload: m.payload ?? {},
+        createdAt: m.created_at.toISOString(),
+      }))
+      .reverse(),
+    whiteboard: ops.map((o) => ({
+      ...(o.payload as unknown as WbOp),
+      seq: o.seq,
+      at: o.created_at.toISOString(),
+    })),
+    focusedQuestionId: room.focused_question_id,
+    focusedQuestion,
+  };
+}
+
+/* -------------------------------------------------------------- presence map */
+
+const roomPresence = new Map<string, Map<string, { displayName: string; avatarUrl: string | null; role: Participant["role"]; count: number }>>();
+
+function presenceList(roomId: string): Participant[] {
+  const m = roomPresence.get(roomId);
+  if (!m) return [];
+  return [...m.entries()].map(([userId, v]) => ({
+    userId,
+    displayName: v.displayName,
+    avatarUrl: v.avatarUrl,
+    role: v.role,
+    online: true,
+  }));
+}
+
+async function refreshPresence(roomId: string, transport: Transport) {
+  // Merge DB membership with live connections so nobody disappears mid-refresh
+  const members = await query<{
+    user_id: string;
+    display_name: string;
+    avatar_url: string | null;
+    role: Participant["role"];
+  }>(
+    `SELECT p.user_id, pr.display_name, pr.avatar_url, p.role
+       FROM room_participants p JOIN profiles pr ON pr.user_id = p.user_id
+      WHERE p.room_id = $1 AND p.status = 'active'`,
+    [roomId],
+  );
+  const live = roomPresence.get(roomId) ?? new Map();
+  const merged = new Map<string, Participant>();
+  for (const m of members) {
+    merged.set(m.user_id, {
+      userId: m.user_id,
+      displayName: m.display_name,
+      avatarUrl: m.avatar_url,
+      role: m.role,
+      online: live.has(m.user_id),
+    });
+  }
+  for (const [userId, v] of live) {
+    if (!merged.has(userId)) {
+      merged.set(userId, {
+        userId,
+        displayName: v.displayName,
+        avatarUrl: v.avatarUrl,
+        role: v.role,
+        online: true,
+      });
+    } else {
+      const p = merged.get(userId)!;
+      p.online = true;
+    }
+  }
+  transport.broadcast(roomId, { t: "presence", room: roomId, participants: [...merged.values()] });
+}
+
+/* ------------------------------------------------------------------ handlers */
+
+export async function handleMessage(
+  conn: Connection,
+  raw: ClientMessage,
+  transport: Transport,
+): Promise<void> {
+  switch (raw.t) {
+    case "ping":
+      conn.send({ t: "pong" });
+      return;
+
+    case "typing": {
+      const now = Date.now();
+      const key = `${conn.id}:${raw.room}`;
+      if (now - (lastTypingSent.get(key) ?? 0) < TYPING_COOLDOWN_MS) return;
+      lastTypingSent.set(key, now);
+      transport.broadcast(
+        raw.room,
+        { t: "typing", room: raw.room, userId: conn.userId, displayName: conn.displayName },
+        conn.id,
+      );
+      return;
+    }
+
+    case "subscribe": {
+      const state = await loadRoomState(raw.room, conn.userId);
+      if (!state) {
+        conn.send({ t: "error", code: "forbidden", message: "You cannot access this room." });
+        return;
+      }
+      conn.rooms.add(raw.room);
+
+      // presence bookkeeping
+      let m = roomPresence.get(raw.room);
+      if (!m) {
+        m = new Map();
+        roomPresence.set(raw.room, m);
+      }
+      const existing = m.get(conn.userId);
+      m.set(conn.userId, {
+        displayName: conn.displayName,
+        avatarUrl: conn.avatarUrl,
+        role:
+          state.participants.find((p) => p.userId === conn.userId)?.role ?? "participant",
+        count: (existing?.count ?? 0) + 1,
+      });
+
+      conn.send({ t: "subscribed", state });
+      await refreshPresence(raw.room, transport);
+      return;
+    }
+
+    case "unsubscribe": {
+      conn.rooms.delete(raw.room);
+      releasePresence(raw.room, conn.userId, transport);
+      return;
+    }
+
+    case "chat": {
+      const body = raw.body.trim();
+      if (!body || body.length > 2000) {
+        conn.send({ t: "error", code: "bad_message", message: "Message is empty or too long." });
+        return;
+      }
+      const access = await queryOne<{ id: string }>(
+        `SELECT r.id FROM study_rooms r
+          WHERE r.id = $1 AND r.archived_at IS NULL
+            AND (r.visibility = 'public'
+                 OR EXISTS (SELECT 1 FROM room_participants p
+                            WHERE p.room_id = r.id AND p.user_id = $2 AND p.status = 'active'))`,
+        [raw.room, conn.userId],
+      );
+      if (!access) {
+        conn.send({ t: "error", code: "forbidden", message: "You are not a member of this room." });
+        return;
+      }
+
+      const row = await queryOne<{ id: string; created_at: Date }>(
+        `INSERT INTO room_messages (room_id, user_id, kind, body, payload)
+         VALUES ($1,$2,$3,$4,$5::jsonb) RETURNING id, created_at`,
+        [raw.room, conn.userId, raw.kind ?? "text", body, JSON.stringify(raw.payload ?? {})],
+      );
+      if (!row) return;
+
+      const message: RoomMessage = {
+        id: row.id,
+        roomId: raw.room,
+        userId: conn.userId,
+        displayName: conn.displayName,
+        avatarUrl: conn.avatarUrl,
+        kind: raw.kind ?? "text",
+        body,
+        payload: raw.payload ?? {},
+        createdAt: row.created_at.toISOString(),
+        tempId: raw.tempId,
+      };
+
+      transport.broadcast(raw.room, { t: "chat", room: raw.room, message });
+      return;
+    }
+
+    case "wb_op": {
+      const op = raw.op;
+      if (!op || typeof op !== "object" || !op.id) {
+        conn.send({ t: "error", code: "bad_op", message: "Invalid whiteboard operation." });
+        return;
+      }
+
+      const access = await queryOne<{ id: string }>(
+        `SELECT r.id FROM study_rooms r
+          WHERE r.id = $1
+            AND (r.visibility = 'public'
+                 OR EXISTS (SELECT 1 FROM room_participants p
+                            WHERE p.room_id = r.id AND p.user_id = $2 AND p.status = 'active'))`,
+        [raw.room, conn.userId],
+      );
+      if (!access) {
+        conn.send({ t: "error", code: "forbidden", message: "You cannot draw in this room." });
+        return;
+      }
+
+      // Author is always the connection, never a client-supplied value
+      const authored: WbOp = { ...op, author: conn.userId } as WbOp;
+
+      const persisted = await withTransaction(async (tx) => {
+        const { rows: docRows } = await tx.query<{ id: string }>(
+          `INSERT INTO whiteboard_documents (room_id, created_by)
+           VALUES ($1,$2)
+           ON CONFLICT (room_id) DO UPDATE SET updated_at = now()
+           RETURNING id`,
+          [raw.room, conn.userId],
+        );
+        const docId = docRows[0].id;
+        const { rows } = await tx.query<{ seq: number }>(
+          `UPDATE whiteboard_documents SET seq = seq + 1, updated_at = now()
+            WHERE id = $1 RETURNING seq`,
+          [docId],
+        );
+        const seq = rows[0].seq;
+        await tx.query(
+          `INSERT INTO whiteboard_events (doc_id, seq, actor_id, type, payload)
+           VALUES ($1,$2,$3,$4,$5::jsonb)`,
+          [docId, seq, conn.userId, authored.type, JSON.stringify(authored)],
+        );
+        if (authored.type === "clear") {
+          await tx.query(`UPDATE whiteboard_documents SET cleared_at = now() WHERE id = $1`, [docId]);
+        }
+        return { seq };
+      });
+
+      const out: PersistedWbOp = {
+        ...authored,
+        seq: persisted.seq,
+        at: new Date().toISOString(),
+      };
+      transport.broadcast(raw.room, { t: "wb_op", room: raw.room, op: out });
+      return;
+    }
+
+    case "focus": {
+      const access = await queryOne<{ id: string; owner_id: string; role: string | null }>(
+        `SELECT r.id, r.owner_id, p.role
+           FROM study_rooms r
+           LEFT JOIN room_participants p ON p.room_id = r.id AND p.user_id = $2 AND p.status = 'active'
+          WHERE r.id = $1`,
+        [raw.room, conn.userId],
+      );
+      if (!access) {
+        conn.send({ t: "error", code: "forbidden", message: "You cannot change this room." });
+        return;
+      }
+      const isPrivileged =
+        access.owner_id === conn.userId || access.role === "owner" || access.role === "moderator";
+      if (!isPrivileged) {
+        conn.send({ t: "error", code: "forbidden", message: "Only hosts can set the focus question." });
+        return;
+      }
+
+      if (raw.questionId) {
+        const inRoom = await queryOne(
+          `SELECT 1 FROM questions q
+            WHERE q.id = $1
+              AND (q.subject_id = (SELECT subject_id FROM study_rooms WHERE id = $2)
+                   OR q.exam_id = (SELECT exam_id FROM study_rooms WHERE id = $2)
+                   OR (SELECT subject_id FROM study_rooms WHERE id = $2) IS NULL)`,
+          [raw.questionId, raw.room],
+        );
+        if (!inRoom) {
+          // Allow any active question — subject binding is a nicety, not a gate
+          const active = await queryOne(`SELECT 1 FROM questions WHERE id = $1 AND is_active`, [raw.questionId]);
+          if (!active) {
+            conn.send({ t: "error", code: "bad_question", message: "Question not found." });
+            return;
+          }
+        }
+      }
+
+      await query(`UPDATE study_rooms SET focused_question_id = $2, updated_at = now() WHERE id = $1`, [
+        raw.room,
+        raw.questionId ?? null,
+      ]);
+
+      let question: RoomState["focusedQuestion"] = null;
+      if (raw.questionId) {
+        const q = await queryOne<{ id: string; stem: string; subject_name: string }>(
+          `SELECT q.id, q.stem, s.name AS subject_name FROM questions q JOIN subjects s ON s.id = q.subject_id WHERE q.id = $1`,
+          [raw.questionId],
+        );
+        if (q) {
+          const options = await query<{ id: string; label: string; text: string }>(
+            `SELECT id, label, text FROM question_options WHERE question_id = $1 ORDER BY position`,
+            [q.id],
+          );
+          question = { id: q.id, stem: q.stem, subjectName: q.subject_name, options };
+        }
+      }
+
+      transport.broadcast(raw.room, {
+        t: "focus",
+        room: raw.room,
+        questionId: raw.questionId ?? null,
+        question,
+      });
+      return;
+    }
+
+    default:
+      return;
+  }
+}
+
+function releasePresence(roomId: string, userId: string, transport: Transport) {
+  const m = roomPresence.get(roomId);
+  if (!m) return;
+  const entry = m.get(userId);
+  if (!entry) return;
+  // Multiple tabs from one user: only drop them when the last tab leaves
+  if (entry.count > 1) {
+    entry.count -= 1;
+    return;
+  }
+  m.delete(userId);
+  if (m.size === 0) roomPresence.delete(roomId);
+  void refreshPresence(roomId, transport);
+}
+
+/** Call when a socket closes. */
+export function handleDisconnect(conn: Connection, transport: Transport) {
+  for (const roomId of [...conn.rooms]) {
+    releasePresence(roomId, conn.userId, transport);
+  }
+  conn.rooms.clear();
+}

@@ -1,0 +1,75 @@
+import { NextRequest } from "next/server";
+import { handler, ok, readJson, HttpError, clientKey, rateLimit, rateLimitResponse } from "@/lib/api";
+import { roomJoinSchema } from "@/lib/validation";
+import { getCurrentUser } from "@/lib/auth";
+import { query, queryOne } from "@/lib/db";
+
+export const runtime = "nodejs";
+
+export const POST = handler(async (req: NextRequest) => {
+  const user = await getCurrentUser();
+  if (!user) throw new HttpError(401, "Sign in required.", "unauthenticated");
+  if (!rateLimit(clientKey(req, "rooms:join"), 30, 60_000)) return rateLimitResponse();
+
+  const body = await readJson(req, roomJoinSchema);
+
+  let room = null as null | { id: string; name: string };
+  if (body.roomId) {
+    room = await queryOne<{ id: string; name: string }>(
+      `SELECT id, name FROM study_rooms WHERE id = $1 AND archived_at IS NULL`,
+      [body.roomId],
+    );
+  } else if (body.code) {
+    room = await queryOne<{ id: string; name: string }>(
+      `SELECT id, name FROM study_rooms WHERE upper(code) = upper($1) AND archived_at IS NULL`,
+      [body.code.trim()],
+    );
+  }
+  if (!room) throw new HttpError(404, "No room found with that code.", "room_not_found");
+
+  const existing = await queryOne<{ status: string }>(
+    `SELECT status FROM room_participants WHERE room_id = $1 AND user_id = $2`,
+    [room.id, user.id],
+  );
+
+  if (existing?.status === "banned") {
+    throw new HttpError(403, "You are not allowed in this room.", "banned");
+  }
+
+  const meta = await queryOne<{ max_participants: number; require_approval: boolean }>(
+    `SELECT max_participants, require_approval FROM study_rooms WHERE id = $1`,
+    [room.id],
+  );
+
+  const activeCount = await queryOne<{ c: number }>(
+    `SELECT count(*)::int AS c FROM room_participants WHERE room_id = $1 AND status = 'active'`,
+    [room.id],
+  );
+
+  const alreadyActive = existing?.status === "active";
+  if (!alreadyActive) {
+    const wouldExceed =
+      (activeCount?.c ?? 0) >= (meta?.max_participants ?? 8) && !meta?.require_approval;
+    if (wouldExceed) {
+      throw new HttpError(409, "This room is full.", "room_full");
+    }
+
+    await query(
+      `INSERT INTO room_participants (room_id, user_id, role, status)
+       VALUES ($1,$2,'participant',$3)
+       ON CONFLICT (room_id, user_id) DO UPDATE SET status = $3, left_at = NULL`,
+      [room.id, user.id, meta?.require_approval ? "pending" : "active"],
+    );
+    await query(
+      `INSERT INTO room_messages (room_id, user_id, kind, body)
+       VALUES ($1,$2,'system',$3)`,
+      [room.id, user.id, `${user.displayName} joined the room`],
+    );
+  }
+
+  return ok({
+    roomId: room.id,
+    name: room.name,
+    pending: Boolean(meta?.require_approval && !alreadyActive),
+  });
+});
