@@ -40,6 +40,11 @@
       "bucket_name": "studyforge-media"
     }
   ],
+  // Custom domain (zone studyforge.xyz is active on this account)
+  "routes": [
+    { "pattern": "studyforge.xyz", "custom_domain": true },
+    { "pattern": "www.studyforge.xyz", "custom_domain": true }
+  ],
   "observability": {
     "enabled": true
   },
