@@ -34,7 +34,7 @@ export const GET = handler(async (req: NextRequest) => {
       created_at: Date;
     }>(
       `SELECT r.id, r.name, r.code, s.name AS subject_name, e.name AS exam_name,
-              (SELECT count(*)::int FROM room_participants p WHERE p.room_id = r.id AND p.status = 'active') AS participant_count,
+              (SELECT count(*) FROM room_participants p WHERE p.room_id = r.id AND p.status = 'active') AS participant_count,
               pr.display_name AS owner_name, r.created_at
          FROM study_rooms r
          LEFT JOIN subjects s ON s.id = r.subject_id
@@ -61,7 +61,7 @@ export const GET = handler(async (req: NextRequest) => {
   }>(
     `SELECT r.id, r.name, r.code, p.role,
             s.name AS subject_name, e.name AS exam_name,
-            (SELECT count(*)::int FROM room_participants x WHERE x.room_id = r.id AND x.status = 'active') AS participant_count,
+            (SELECT count(*) FROM room_participants x WHERE x.room_id = r.id AND x.status = 'active') AS participant_count,
             0 AS unread,
             (SELECT max(created_at) FROM room_messages m WHERE m.room_id = r.id) AS last_message_at,
             (SELECT body FROM room_messages m WHERE m.room_id = r.id ORDER BY m.created_at DESC LIMIT 1) AS last_message
@@ -69,7 +69,7 @@ export const GET = handler(async (req: NextRequest) => {
        JOIN study_rooms r ON r.id = p.room_id
        LEFT JOIN subjects s ON s.id = r.subject_id
        LEFT JOIN examinations e ON e.id = r.exam_id
-      WHERE p.user_id = $1 AND p.status = 'active' AND r.archived_at IS NULL
+      WHERE p.user_id = ?1 AND p.status = 'active' AND r.archived_at IS NULL
       ORDER BY last_message_at DESC NULLS LAST`,
     [user.id],
   );
@@ -88,14 +88,14 @@ export const POST = handler(async (req: NextRequest) => {
     // Guarantee a unique code
     let code = roomCode();
     for (let i = 0; i < 5; i++) {
-      const clash = await tx.query(`SELECT 1 FROM study_rooms WHERE code = $1`, [code]);
+      const clash = await tx.query(`SELECT 1 FROM study_rooms WHERE code = ?1`, [code]);
       if (clash.rows.length === 0) break;
       code = roomCode();
     }
 
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO study_rooms (code, name, description, owner_id, exam_id, subject_id, visibility, max_participants)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+       VALUES (?1,?2,?3,?4,?5,?6,?7,?8) RETURNING id`,
       [
         code,
         body.name,
@@ -110,19 +110,19 @@ export const POST = handler(async (req: NextRequest) => {
     const roomId = rows[0].id;
 
     await tx.query(
-      `INSERT INTO room_participants (room_id, user_id, role) VALUES ($1,$2,'owner')`,
+      `INSERT INTO room_participants (room_id, user_id, role) VALUES (?1,?2,'owner')`,
       [roomId, user.id],
     );
 
     // Every room gets its own whiteboard document up front
     await tx.query(
-      `INSERT INTO whiteboard_documents (room_id, created_by) VALUES ($1,$2) ON CONFLICT DO NOTHING`,
+      `INSERT INTO whiteboard_documents (room_id, created_by) VALUES (?1,?2) ON CONFLICT DO NOTHING`,
       [roomId, user.id],
     );
 
     await tx.query(
       `INSERT INTO room_messages (room_id, user_id, kind, body)
-       VALUES ($1,$2,'system',$3)`,
+       VALUES (?1,?2,'system',?3)`,
       [roomId, user.id, `${user.displayName} created the room`],
     );
 

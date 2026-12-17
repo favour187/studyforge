@@ -9,7 +9,7 @@
 import { readFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import pg from "pg";
+import pg from "./lib/sqlite-client.mjs";
 import { EXAMS, TOPICS, QUESTIONS } from "./seed-data.mjs";
 import { seedDemoProgress } from "./demo-progress.mjs";
 

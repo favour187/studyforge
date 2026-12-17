@@ -32,13 +32,13 @@ export const GET = handler(async (_req: NextRequest, ctx: { params: Promise<{ id
        FROM questions q
        JOIN subjects s ON s.id = q.subject_id
        LEFT JOIN topics t ON t.id = q.topic_id
-      WHERE q.id = $1 AND q.is_active`,
+      WHERE q.id = ?1 AND q.is_active`,
     [id],
   );
   if (!q) throw new HttpError(404, "Question not found.", "not_found");
 
   const options = await query<{ id: string; label: string; text: string; is_correct: boolean }>(
-    `SELECT id, label, text, is_correct FROM question_options WHERE question_id = $1 ORDER BY position`,
+    `SELECT id, label, text, is_correct FROM question_options WHERE question_id = ?1 ORDER BY position`,
     [id],
   );
 

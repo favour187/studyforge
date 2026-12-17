@@ -39,7 +39,7 @@ export const GET = handler(async () => {
        JOIN subjects s ON s.id = q.subject_id
        JOIN examinations e ON e.id = q.exam_id
        LEFT JOIN topics t ON t.id = q.topic_id
-      WHERE b.user_id = $1
+      WHERE b.user_id = ?1
       ORDER BY b.created_at DESC
       LIMIT 200`,
     [user.id],
@@ -60,22 +60,22 @@ export const POST = handler(async (req: NextRequest) => {
          FROM questions q
          LEFT JOIN (
            SELECT question_id,
-                  count(*)::int AS attempts,
-                  count(*) FILTER (WHERE is_correct)::int AS correct
+                  count(*) AS attempts,
+                  count(*) FILTER (WHERE is_correct) AS correct
              FROM question_attempts
-            WHERE user_id = $1 AND subject_id = $2
+            WHERE user_id = ?1 AND subject_id = ?2
             GROUP BY question_id
          ) qa ON qa.question_id = q.id
-        WHERE q.subject_id = $2 AND q.is_active
+        WHERE q.subject_id = ?2 AND q.is_active
           AND (COALESCE(qa.attempts, 0) = 0
-               OR (qa.attempts >= 1 AND qa.correct::float / qa.attempts < 0.6))
+               OR (qa.attempts >= 1 AND CAST(qa.correct AS REAL) / qa.attempts < 0.6))
         ORDER BY COALESCE(qa.attempts, 0) DESC, q.created_at
         LIMIT 25`,
       [user.id, body.subjectId],
     );
     await query(
       `INSERT INTO bookmarks (user_id, question_id)
-       SELECT $1, id FROM unnest($2::uuid[]) AS id
+       SELECT ?1, id FROM unnest(?2) AS id
        ON CONFLICT DO NOTHING`,
       [user.id, rows.map((r) => r.id)],
     );
@@ -83,11 +83,11 @@ export const POST = handler(async (req: NextRequest) => {
   }
 
   if (!body.questionId) throw new HttpError(400, "questionId is required.", "missing_param");
-  const exists = await queryOne(`SELECT 1 FROM questions WHERE id = $1 AND is_active`, [body.questionId]);
+  const exists = await queryOne(`SELECT 1 FROM questions WHERE id = ?1 AND is_active`, [body.questionId]);
   if (!exists) throw new HttpError(404, "Question not found.", "not_found");
 
   await query(
-    `INSERT INTO bookmarks (user_id, question_id, note) VALUES ($1,$2,$3)
+    `INSERT INTO bookmarks (user_id, question_id, note) VALUES (?1,?2,?3)
      ON CONFLICT DO NOTHING`,
     [user.id, body.questionId, body.note ?? null],
   );
@@ -99,6 +99,6 @@ export const DELETE = handler(async (req: NextRequest) => {
   if (!user) throw new HttpError(401, "Sign in required.", "unauthenticated");
   const questionId = req.nextUrl.searchParams.get("questionId");
   if (!questionId) throw new HttpError(400, "questionId is required.");
-  await query(`DELETE FROM bookmarks WHERE user_id = $1 AND question_id = $2`, [user.id, questionId]);
+  await query(`DELETE FROM bookmarks WHERE user_id = ?1 AND question_id = ?2`, [user.id, questionId]);
   return ok({ ok: true });
 });

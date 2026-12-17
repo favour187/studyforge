@@ -14,7 +14,7 @@ export const POST = handler(async (req: NextRequest) => {
   const body = await readJson(req, taskCreateSchema);
 
   const plan = await queryOne<{ id: string }>(
-    `SELECT id FROM study_plans WHERE user_id = $1 AND status = 'active'
+    `SELECT id FROM study_plans WHERE user_id = ?1 AND status = 'active'
       ORDER BY created_at DESC LIMIT 1`,
     [user.id],
   );
@@ -22,7 +22,7 @@ export const POST = handler(async (req: NextRequest) => {
 
   const row = await queryOne<{ id: string }>(
     `INSERT INTO plan_tasks (plan_id, user_id, title, kind, scheduled_date, start_time, duration_minutes, subject_id, topic_id, exam_id, notes, status)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'planned') RETURNING id`,
+     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,'planned') RETURNING id`,
     [
       plan.id,
       user.id,

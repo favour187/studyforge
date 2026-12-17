@@ -17,8 +17,8 @@ export const POST = handler(async (req: NextRequest, ctx: { params: Promise<{ id
   // Notify: result ready (also surfaces in the bell dropdown)
   await query(
     `INSERT INTO notifications (user_id, type, title, body, href, data)
-     VALUES ($1, 'result', 'Your result is ready',
-             $2, $3, $4::jsonb)`,
+     VALUES (?1, 'result', 'Your result is ready',
+             ?2, ?3, ?4)`,
     [
       user.id,
       `You scored ${result.correct}/${result.total} (${Math.round(result.percent)}%) in this attempt.`,

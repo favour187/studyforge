@@ -35,13 +35,13 @@ export const GET = handler(async (_req: NextRequest, ctx: { params: Promise<{ id
        LEFT JOIN subjects s ON s.id = r.subject_id
        LEFT JOIN examinations e ON e.id = r.exam_id
        JOIN profiles pr ON pr.user_id = r.owner_id
-      WHERE r.id = $1`,
+      WHERE r.id = ?1`,
     [id],
   );
   if (!room) throw new HttpError(404, "Room not found.", "not_found");
 
   const membership = await queryOne<{ role: string; status: string }>(
-    `SELECT role, status FROM room_participants WHERE room_id = $1 AND user_id = $2`,
+    `SELECT role, status FROM room_participants WHERE room_id = ?1 AND user_id = ?2`,
     [id, user.id],
   );
 
@@ -58,10 +58,10 @@ export const PATCH = handler(async (req: NextRequest, ctx: { params: Promise<{ i
   const { id } = await ctx.params;
 
   const membership = await queryOne<{ role: string; status: string }>(
-    `SELECT role, status FROM room_participants WHERE room_id = $1 AND user_id = $2`,
+    `SELECT role, status FROM room_participants WHERE room_id = ?1 AND user_id = ?2`,
     [id, user.id],
   );
-  const room = await queryOne<{ owner_id: string }>(`SELECT owner_id FROM study_rooms WHERE id = $1`, [id]);
+  const room = await queryOne<{ owner_id: string }>(`SELECT owner_id FROM study_rooms WHERE id = ?1`, [id]);
   if (!room) throw new HttpError(404, "Room not found.", "not_found");
 
   const isOwner = room.owner_id === user.id;
@@ -72,17 +72,17 @@ export const PATCH = handler(async (req: NextRequest, ctx: { params: Promise<{ i
 
   await query(
     `UPDATE study_rooms
-        SET name = COALESCE($2, name),
-            description = CASE WHEN $4::boolean THEN $3 ELSE description END,
-            archived_at = CASE WHEN $4::boolean THEN now() ELSE archived_at END,
-            updated_at = now()
-      WHERE id = $1`,
+        SET name = COALESCE(?2, name),
+            description = CASE WHEN ?4 THEN ?3 ELSE description END,
+            archived_at = CASE WHEN ?4 THEN datetime('now') ELSE archived_at END,
+            updated_at = datetime('now')
+      WHERE id = ?1`,
     [id, body.name ?? null, body.description ?? null, Boolean(body.archived)],
   );
 
   if (body.archived) {
     await query(
-      `INSERT INTO room_messages (room_id, user_id, kind, body) VALUES ($1,$2,'system','Room archived by host')`,
+      `INSERT INTO room_messages (room_id, user_id, kind, body) VALUES (?1,?2,'system','Room archived by host')`,
       [id, user.id],
     );
   }
@@ -95,10 +95,10 @@ export const DELETE = handler(async (_req: NextRequest, ctx: { params: Promise<{
   if (!user) throw new HttpError(401, "Sign in required.", "unauthenticated");
   const { id } = await ctx.params;
 
-  const room = await queryOne<{ owner_id: string }>(`SELECT owner_id FROM study_rooms WHERE id = $1`, [id]);
+  const room = await queryOne<{ owner_id: string }>(`SELECT owner_id FROM study_rooms WHERE id = ?1`, [id]);
   if (!room) throw new HttpError(404, "Room not found.", "not_found");
   if (room.owner_id !== user.id) throw new HttpError(403, "Only the host can delete a room.", "forbidden");
 
-  await query(`DELETE FROM study_rooms WHERE id = $1`, [id]);
+  await query(`DELETE FROM study_rooms WHERE id = ?1`, [id]);
   return ok({ ok: true });
 });

@@ -40,20 +40,20 @@ export default async function DashboardPage() {
       query<{ id: string; exam_name: string; answered_count: number; total_questions: number }>(
         `SELECT a.id, e.name AS exam_name, a.answered_count, a.total_questions
            FROM exam_attempts a JOIN examinations e ON e.id = a.exam_id
-          WHERE a.user_id = $1 AND a.status = 'in_progress'
+          WHERE a.user_id = ?1 AND a.status = 'in_progress'
           ORDER BY a.started_at DESC LIMIT 2`,
         [user.id],
       ),
       query<{ id: string; exam_name: string; score_percent: number; submitted_at: Date; correct_count: number; total_questions: number }>(
         `SELECT a.id, e.name AS exam_name, a.score_percent, a.submitted_at, a.correct_count, a.total_questions
            FROM exam_attempts a JOIN examinations e ON e.id = a.exam_id
-          WHERE a.user_id = $1 AND a.status = 'submitted'
+          WHERE a.user_id = ?1 AND a.status = 'submitted'
           ORDER BY a.submitted_at DESC LIMIT 4`,
         [user.id],
       ),
       query<{ id: string; name: string; participant_count: number; subject_name: string | null }>(
         `SELECT r.id, r.name,
-                (SELECT count(*)::int FROM room_participants p WHERE p.room_id = r.id AND p.status = 'active') AS participant_count,
+                (SELECT count(*) FROM room_participants p WHERE p.room_id = r.id AND p.status = 'active') AS participant_count,
                 s.name AS subject_name
            FROM study_rooms r
            LEFT JOIN subjects s ON s.id = r.subject_id
@@ -62,7 +62,7 @@ export default async function DashboardPage() {
           LIMIT 3`,
       ),
       query<{ c: number }>(
-        `SELECT count(*)::int AS c FROM notifications WHERE user_id = $1 AND read_at IS NULL`,
+        `SELECT count(*) AS c FROM notifications WHERE user_id = ?1 AND read_at IS NULL`,
         [user.id],
       ),
     ]);

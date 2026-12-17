@@ -16,7 +16,7 @@ export default async function ResultPage({ params }: { params: Promise<{ attempt
   const { attemptId } = await params;
   const user = (await getCurrentUser())!;
   const attempt = await queryOne<AttemptRow>(
-    `SELECT * FROM exam_attempts WHERE id = $1 AND user_id = $2`,
+    `SELECT * FROM exam_attempts WHERE id = ?1 AND user_id = ?2`,
     [attemptId, user.id],
   );
   if (!attempt) notFound();
@@ -39,7 +39,7 @@ export default async function ResultPage({ params }: { params: Promise<{ attempt
   }
 
   const exam = await queryOne<{ name: string; slug: string; passing_score: number; duration_minutes: number }>(
-    `SELECT name, slug, passing_score, duration_minutes FROM examinations WHERE id = $1`,
+    `SELECT name, slug, passing_score, duration_minutes FROM examinations WHERE id = ?1`,
     [attempt.exam_id],
   );
   const [result, review] = await Promise.all([
@@ -50,7 +50,7 @@ export default async function ResultPage({ params }: { params: Promise<{ attempt
   const previousBest = await queryOne<{ best: number }>(
     `SELECT COALESCE(MAX(score_percent), 0) AS best
        FROM exam_attempts
-      WHERE user_id = $1 AND exam_id = $2 AND status = 'submitted' AND id <> $3`,
+      WHERE user_id = ?1 AND exam_id = ?2 AND status = 'submitted' AND id <> ?3`,
     [user.id, attempt.exam_id, attemptId],
   );
 

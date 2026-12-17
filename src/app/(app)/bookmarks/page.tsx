@@ -33,7 +33,7 @@ export default async function BookmarksPage() {
        JOIN subjects s ON s.id = q.subject_id
        JOIN examinations e ON e.id = q.exam_id
        LEFT JOIN topics t ON t.id = q.topic_id
-      WHERE b.user_id = $1
+      WHERE b.user_id = ?1
       ORDER BY b.created_at DESC
       LIMIT 200`,
     [user.id],

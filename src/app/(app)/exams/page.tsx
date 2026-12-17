@@ -27,18 +27,18 @@ export default async function ExamsPage() {
       `SELECT a.id, e.name AS exam_name, a.score_percent, a.correct_count, a.total_questions,
               a.submitted_at, a.status
          FROM exam_attempts a JOIN examinations e ON e.id = a.exam_id
-        WHERE a.user_id = $1 AND a.status = 'submitted'
+        WHERE a.user_id = ?1 AND a.status = 'submitted'
         ORDER BY a.submitted_at DESC LIMIT 5`,
       [user.id],
     ),
     query<{ id: string; exam_name: string; answered_count: number; total_questions: number; started_at: Date }>(
       `SELECT a.id, e.name AS exam_name, a.answered_count, a.total_questions, a.started_at
          FROM exam_attempts a JOIN examinations e ON e.id = a.exam_id
-        WHERE a.user_id = $1 AND a.status = 'in_progress'
+        WHERE a.user_id = ?1 AND a.status = 'in_progress'
         ORDER BY a.started_at DESC LIMIT 3`,
       [user.id],
     ),
-    query<{ count: number }>(`SELECT count(*)::int AS count FROM bookmarks WHERE user_id = $1`, [user.id]),
+    query<{ count: number }>(`SELECT count(*) AS count FROM bookmarks WHERE user_id = ?1`, [user.id]),
   ]);
 
   return (

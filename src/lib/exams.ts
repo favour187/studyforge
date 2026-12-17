@@ -46,7 +46,7 @@ export type TopicRow = {
 export async function listExams(): Promise<ExamRow[]> {
   return query<ExamRow>(
     `SELECT e.*,
-            (SELECT count(*)::int FROM questions q WHERE q.exam_id = e.id AND q.is_active) AS question_count
+            (SELECT count(*) FROM questions q WHERE q.exam_id = e.id AND q.is_active) AS question_count
        FROM examinations e
       WHERE e.is_active
       ORDER BY e.position, e.name`,
@@ -56,9 +56,9 @@ export async function listExams(): Promise<ExamRow[]> {
 export async function getExamBySlug(slug: string): Promise<ExamRow | null> {
   return queryOne<ExamRow>(
     `SELECT e.*,
-            (SELECT count(*)::int FROM questions q WHERE q.exam_id = e.id AND q.is_active) AS question_count
+            (SELECT count(*) FROM questions q WHERE q.exam_id = e.id AND q.is_active) AS question_count
        FROM examinations e
-      WHERE e.slug = $1 AND e.is_active`,
+      WHERE e.slug = ?1 AND e.is_active`,
     [slug],
   );
 }
@@ -66,10 +66,10 @@ export async function getExamBySlug(slug: string): Promise<ExamRow | null> {
 export async function listSubjects(examId: string, userId?: string): Promise<SubjectRow[]> {
   const rows = await query<SubjectRow>(
     `SELECT s.*,
-            (SELECT count(*)::int FROM questions q WHERE q.subject_id = s.id AND q.is_active) AS question_count,
-            (SELECT count(*)::int FROM topics t WHERE t.subject_id = s.id) AS topic_count
+            (SELECT count(*) FROM questions q WHERE q.subject_id = s.id AND q.is_active) AS question_count,
+            (SELECT count(*) FROM topics t WHERE t.subject_id = s.id) AS topic_count
        FROM subjects s
-      WHERE s.exam_id = $1
+      WHERE s.exam_id = ?1
       ORDER BY s.position, s.name`,
     [examId],
   );
@@ -78,11 +78,11 @@ export async function listSubjects(examId: string, userId?: string): Promise<Sub
   // Per-subject progress for the signed-in student
   const progress = await query<{ subject_id: string; answered: number; correct: number }>(
     `SELECT qa.subject_id,
-            count(*)::int AS answered,
-            count(*) FILTER (WHERE qa.is_correct)::int AS correct
+            count(*) AS answered,
+            count(*) FILTER (WHERE qa.is_correct) AS correct
        FROM question_attempts qa
-      WHERE qa.user_id = $1
-        AND qa.subject_id IN (SELECT id FROM subjects WHERE exam_id = $2)
+      WHERE qa.user_id = ?1
+        AND qa.subject_id IN (SELECT id FROM subjects WHERE exam_id = ?2)
       GROUP BY qa.subject_id`,
     [userId, examId],
   );
@@ -96,9 +96,9 @@ export async function listSubjects(examId: string, userId?: string): Promise<Sub
 export async function listTopics(subjectId: string, userId?: string): Promise<TopicRow[]> {
   const rows = await query<TopicRow>(
     `SELECT t.*,
-            (SELECT count(*)::int FROM questions q WHERE q.topic_id = t.id AND q.is_active) AS question_count
+            (SELECT count(*) FROM questions q WHERE q.topic_id = t.id AND q.is_active) AS question_count
        FROM topics t
-      WHERE t.subject_id = $1
+      WHERE t.subject_id = ?1
       ORDER BY t.position, t.name`,
     [subjectId],
   );
@@ -106,10 +106,10 @@ export async function listTopics(subjectId: string, userId?: string): Promise<To
 
   const progress = await query<{ topic_id: string; answered: number; correct: number }>(
     `SELECT qa.topic_id,
-            count(*)::int AS answered,
-            count(*) FILTER (WHERE qa.is_correct)::int AS correct
+            count(*) AS answered,
+            count(*) FILTER (WHERE qa.is_correct) AS correct
        FROM question_attempts qa
-      WHERE qa.user_id = $1 AND qa.subject_id = $2 AND qa.topic_id IS NOT NULL
+      WHERE qa.user_id = ?1 AND qa.subject_id = ?2 AND qa.topic_id IS NOT NULL
       GROUP BY qa.topic_id`,
     [userId, subjectId],
   );
@@ -124,7 +124,7 @@ export async function listSubjectOptions(examId?: string): Promise<SubjectRow[]>
   return examId
     ? query<SubjectRow>(
         `SELECT s.*, e.slug AS exam_slug FROM subjects s JOIN examinations e ON e.id = s.exam_id
-          WHERE s.exam_id = $1 ORDER BY s.position`,
+          WHERE s.exam_id = ?1 ORDER BY s.position`,
         [examId],
       )
     : query<SubjectRow>(

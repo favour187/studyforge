@@ -77,13 +77,13 @@ async function pickQuestions(
   const params: unknown[] = [examId];
   let filter = "";
   if (subjectIds.length > 0) {
-    params.push(subjectIds);
-    filter = `AND q.subject_id = ANY($${params.length}::uuid[])`;
+    params.push(JSON.stringify(subjectIds));
+    filter = `AND q.subject_id IN (SELECT value FROM json_each(?${params.length}))`;
   }
   const rows = await query<{ id: string }>(
     `SELECT q.id
        FROM questions q
-      WHERE q.exam_id = $1 AND q.is_active ${filter}
+      WHERE q.exam_id = ?1 AND q.is_active ${filter}
       ORDER BY q.created_at, q.id`,
     params,
   );
@@ -110,7 +110,7 @@ export async function startAttempt(
     duration_minutes: number;
     default_question_count: number;
     name: string;
-  }>(`SELECT id, duration_minutes, default_question_count, name FROM examinations WHERE id = $1 AND is_active`, [
+  }>(`SELECT id, duration_minutes, default_question_count, name FROM examinations WHERE id = ?1 AND is_active`, [
     input.examId,
   ]);
   if (!exam) throw new HttpError(404, "Examination not found.", "not_found");
@@ -118,7 +118,7 @@ export async function startAttempt(
   // A student may only have one live attempt per exam at a time
   const live = await queryOne<{ id: string }>(
     `SELECT id FROM exam_attempts
-      WHERE user_id = $1 AND exam_id = $2 AND status = 'in_progress'
+      WHERE user_id = ?1 AND exam_id = ?2 AND status = 'in_progress'
       ORDER BY started_at DESC LIMIT 1`,
     [userId, exam.id],
   );
@@ -134,19 +134,19 @@ export async function startAttempt(
     // Replace the stale attempt's question set with the fresh selection
     await query(
       `UPDATE exam_attempts
-          SET settings = $2::jsonb, total_questions = $3, started_at = now(),
-              deadline_at = now() + ($4 || ' minutes')::interval, answered_count = 0
-        WHERE id = $1`,
+          SET settings = ?2, total_questions = ?3, started_at = datetime('now'),
+              deadline_at = datetime('now', '+' || ?4 || ' minutes'), answered_count = 0
+        WHERE id = ?1`,
       [live.id, JSON.stringify({ questionIds, subjects: input.subjectIds ?? [], count, shuffle: input.shuffle !== false, title: exam.name }), questionIds.length, String(exam.duration_minutes)],
     );
-    await query(`DELETE FROM attempt_answers WHERE attempt_id = $1`, [live.id]);
+    await query(`DELETE FROM attempt_answers WHERE attempt_id = ?1`, [live.id]);
     return { attemptId: live.id, total: questionIds.length };
   }
 
   const duration = input.mode === "practice" ? Math.max(exam.duration_minutes, 60) : exam.duration_minutes;
   const row = await queryOne<{ id: string }>(
     `INSERT INTO exam_attempts (user_id, exam_id, mode, settings, total_questions, deadline_at)
-     VALUES ($1,$2,$3,$4::jsonb,$5, now() + ($6 || ' minutes')::interval)
+     VALUES (?1,?2,?3,?4,?5, datetime('now', '+' || ?6 || ' minutes'))
      RETURNING id`,
     [
       userId,
@@ -187,9 +187,9 @@ export async function loadAttemptQuestions(attempt: AttemptRow): Promise<Questio
        JOIN subjects s ON s.id = q.subject_id
        LEFT JOIN topics t ON t.id = q.topic_id
        JOIN question_options o ON o.question_id = q.id
-      WHERE q.id = ANY($1::uuid[]) AND q.is_active
+      WHERE q.id IN (SELECT value FROM json_each(?1)) AND q.is_active
       ORDER BY o.position`,
-    [ids],
+    [JSON.stringify(ids)],
   );
 
   const byQuestion = new Map<string, QuestionDto>();
@@ -225,7 +225,7 @@ export async function saveAnswer(
   input: { questionId: string; optionId: string | null; timeSpentMs: number },
 ): Promise<{ answered: number }> {
   const attempt = await queryOne<AttemptRow>(
-    `SELECT * FROM exam_attempts WHERE id = $1 AND user_id = $2`,
+    `SELECT * FROM exam_attempts WHERE id = ?1 AND user_id = ?2`,
     [attemptId, userId],
   );
   if (!attempt) throw new HttpError(404, "Attempt not found.", "not_found");
@@ -243,21 +243,21 @@ export async function saveAnswer(
 
   await query(
     `INSERT INTO attempt_answers (attempt_id, question_id, option_id, time_spent_ms, answered_at)
-     VALUES ($1,$2,$3,$4, now())
+     VALUES (?1,?2,?3,?4, datetime('now'))
      ON CONFLICT (attempt_id, question_id) DO UPDATE SET
        option_id = EXCLUDED.option_id,
        time_spent_ms = attempt_answers.time_spent_ms + EXCLUDED.time_spent_ms,
-       answered_at = now()`,
+       answered_at = datetime('now')`,
     [attemptId, input.questionId, input.optionId, input.timeSpentMs],
   );
 
   const agg = await queryOne<{ answered: number }>(
-    `SELECT count(*)::int AS answered FROM attempt_answers
-      WHERE attempt_id = $1 AND option_id IS NOT NULL`,
+    `SELECT count(*) AS answered FROM attempt_answers
+      WHERE attempt_id = ?1 AND option_id IS NOT NULL`,
     [attemptId],
   );
   const answered = agg?.answered ?? 0;
-  await query(`UPDATE exam_attempts SET answered_count = $2 WHERE id = $1`, [attemptId, answered]);
+  await query(`UPDATE exam_attempts SET answered_count = ?2 WHERE id = ?1`, [attemptId, answered]);
   return { answered };
 }
 
@@ -301,7 +301,7 @@ export async function submitAttempt(
   opts: { timedOut?: boolean } = {},
 ): Promise<SubmitResult> {
   const attempt = await queryOne<AttemptRow>(
-    `SELECT * FROM exam_attempts WHERE id = $1 AND user_id = $2`,
+    `SELECT * FROM exam_attempts WHERE id = ?1 AND user_id = ?2`,
     [attemptId, userId],
   );
   if (!attempt) throw new HttpError(404, "Attempt not found.", "not_found");
@@ -333,10 +333,10 @@ export async function submitAttempt(
          FROM questions q
          JOIN subjects s ON s.id = q.subject_id
          LEFT JOIN topics t ON t.id = q.topic_id
-         LEFT JOIN attempt_answers a ON a.question_id = q.id AND a.attempt_id = $2
-        WHERE q.id = ANY($1::uuid[])
-        ORDER BY array_position($1::uuid[], q.id)`,
-      [ids, attemptId],
+         LEFT JOIN attempt_answers a ON a.question_id = q.id AND a.attempt_id = ?2
+        WHERE q.id IN (SELECT value FROM json_each(?1))
+        ORDER BY (SELECT CAST(je.key AS INTEGER) FROM json_each(?1) je WHERE je.value = q.id)`,
+      [JSON.stringify(ids), attemptId],
     );
 
     let correct = 0;
@@ -357,7 +357,7 @@ export async function submitAttempt(
 
       await tx.query(
         `INSERT INTO attempt_answers (attempt_id, question_id, option_id, is_correct, time_spent_ms, answered_at)
-         VALUES ($1,$2,$3,$4,$5, CASE WHEN $3::uuid IS NULL THEN NULL ELSE now() END)
+         VALUES (?1,?2,?3,?4,?5, CASE WHEN ?3 IS NULL THEN NULL ELSE datetime('now') END)
          ON CONFLICT (attempt_id, question_id) DO UPDATE SET is_correct = EXCLUDED.is_correct`,
         [attemptId, r.question_id, r.option_id, isCorrect, r.time_spent_ms ?? 0],
       );
@@ -367,7 +367,7 @@ export async function submitAttempt(
         await tx.query(
           `INSERT INTO question_attempts
              (user_id, question_id, subject_id, topic_id, attempt_id, selected_option_id, is_correct, context, time_spent_ms)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+           VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)`,
           [userId, r.question_id, r.subject_id, r.topic_id, attemptId, r.option_id, isCorrect,
            attempt.mode === "cbt" || attempt.mode === "mock" ? "cbt" : "practice",
            r.time_spent_ms ?? 0],
@@ -400,7 +400,7 @@ export async function submitAttempt(
     const total = qrows.length;
     const percent = total > 0 ? Math.round((correct / total) * 10000) / 100 : 0;
     const exam = await tx.query<{ passing_score: number }>(
-      `SELECT passing_score FROM examinations WHERE id = $1`, [attempt.exam_id],
+      `SELECT passing_score FROM examinations WHERE id = ?1`, [attempt.exam_id],
     );
     const passing = exam.rows[0]?.passing_score ?? 50;
 
@@ -413,11 +413,11 @@ export async function submitAttempt(
 
     await tx.query(
       `UPDATE exam_attempts
-          SET status = 'submitted', submitted_at = now(),
-              correct_count = $2, incorrect_count = $3, skipped_count = $4,
-              answered_count = $5, total_questions = $6, score_percent = $7,
-              time_used_seconds = $8
-        WHERE id = $1`,
+          SET status = 'submitted', submitted_at = datetime('now'),
+              correct_count = ?2, incorrect_count = ?3, skipped_count = ?4,
+              answered_count = ?5, total_questions = ?6, score_percent = ?7,
+              time_used_seconds = ?8
+        WHERE id = ?1`,
       [attemptId, correct, incorrect, skipped, correct + incorrect, total, percent, elapsedSeconds],
     );
 
@@ -433,7 +433,7 @@ export async function submitAttempt(
                 WHEN last_active_on = CURRENT_DATE - 1 THEN streak_days + 1
                 ELSE 1
               END
-        WHERE user_id = $1`,
+        WHERE user_id = ?1`,
       [userId],
     );
 
@@ -442,9 +442,9 @@ export async function submitAttempt(
       if (t.total >= 3 && t.percent < 50) {
         await tx.query(
           `INSERT INTO ai_insights (user_id, kind, subject_id, topic_id, payload)
-           SELECT $1, 'weak_topic', q.subject_id, q.topic_id,
-                  jsonb_build_object('topicName', $2, 'subjectName', $3, 'percent', $4, 'total', $5)
-             FROM questions q WHERE q.topic_id = $6 LIMIT 1`,
+           SELECT ?1, 'weak_topic', q.subject_id, q.topic_id,
+                  json_object('topicName', ?2, 'subjectName', ?3, 'percent', ?4, 'total', ?5)
+             FROM questions q WHERE q.topic_id = ?6 LIMIT 1`,
           [userId, t.topicName, t.subjectName, t.percent, t.total, t.topicId],
         );
       }
@@ -471,7 +471,7 @@ export async function submitAttempt(
 /** Read a submitted attempt's result without re-marking. */
 export async function loadResult(userId: string, attemptId: string): Promise<SubmitResult> {
   const attempt = await queryOne<AttemptRow>(
-    `SELECT * FROM exam_attempts WHERE id = $1 AND user_id = $2`,
+    `SELECT * FROM exam_attempts WHERE id = ?1 AND user_id = ?2`,
     [attemptId, userId],
   );
   if (!attempt) throw new HttpError(404, "Attempt not found.", "not_found");
@@ -490,9 +490,9 @@ export async function loadResult(userId: string, attemptId: string): Promise<Sub
        FROM questions q
        JOIN subjects s ON s.id = q.subject_id
        LEFT JOIN topics t ON t.id = q.topic_id
-       LEFT JOIN attempt_answers a ON a.question_id = q.id AND a.attempt_id = $2
-      WHERE q.id = ANY($1::uuid[])`,
-    [attempt.settings.questionIds ?? [], attemptId],
+       LEFT JOIN attempt_answers a ON a.question_id = q.id AND a.attempt_id = ?2
+      WHERE q.id IN (SELECT value FROM json_each(?1))`,
+    [JSON.stringify(attempt.settings.questionIds ?? []), attemptId],
   );
 
   const subjMap = new Map<string, SubjectBreakdown>();
@@ -535,7 +535,7 @@ export async function loadResult(userId: string, attemptId: string): Promise<Sub
   for (const t of topMap.values()) t.percent = t.total > 0 ? Math.round((t.correct / t.total) * 100) : 0;
 
   const exam = await queryOne<{ passing_score: number }>(
-    `SELECT passing_score FROM examinations WHERE id = $1`, [attempt.exam_id],
+    `SELECT passing_score FROM examinations WHERE id = ?1`, [attempt.exam_id],
   );
 
   return {
@@ -556,7 +556,7 @@ export async function loadResult(userId: string, attemptId: string): Promise<Sub
 /** Per-question review (correct answers + explanations) for a submitted attempt. */
 export async function loadReview(userId: string, attemptId: string) {
   const attempt = await queryOne<AttemptRow>(
-    `SELECT * FROM exam_attempts WHERE id = $1 AND user_id = $2`,
+    `SELECT * FROM exam_attempts WHERE id = ?1 AND user_id = ?2`,
     [attemptId, userId],
   );
   if (!attempt) throw new HttpError(404, "Attempt not found.", "not_found");
@@ -584,10 +584,10 @@ export async function loadReview(userId: string, attemptId: string) {
        FROM questions q
        JOIN subjects s ON s.id = q.subject_id
        LEFT JOIN topics t ON t.id = q.topic_id
-       LEFT JOIN attempt_answers a ON a.question_id = q.id AND a.attempt_id = $2
+       LEFT JOIN attempt_answers a ON a.question_id = q.id AND a.attempt_id = ?2
        JOIN question_options o ON o.question_id = q.id
-      WHERE q.id = ANY($1::uuid[])
-      ORDER BY array_position($1::uuid[], q.id), o.position`,
+      WHERE q.id IN (SELECT value FROM json_each(?1))
+      ORDER BY (SELECT CAST(je.key AS INTEGER) FROM json_each(?1) je WHERE je.value = q.id), o.position`,
     [ids, attemptId],
   );
 

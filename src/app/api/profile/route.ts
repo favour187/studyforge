@@ -33,7 +33,7 @@ export const GET = handler(async () => {
   }>(
     `SELECT display_name, avatar_url, bio, exam_track, academic_level, goals,
             streak_days, locale, timezone, created_at
-       FROM profiles WHERE user_id = $1`,
+       FROM profiles WHERE user_id = ?1`,
     [user.id],
   );
 
@@ -48,16 +48,16 @@ export const GET = handler(async () => {
     rooms: number;
   }>(
     `SELECT
-       (SELECT count(*)::int FROM exam_attempts WHERE user_id = $1) AS attempts,
-       (SELECT COALESCE(sum(a.correct_count + a.incorrect_count + a.skipped_count),0)::int
-          FROM exam_attempts a WHERE a.user_id = $1) AS answered,
-       (SELECT COALESCE(sum(a.correct_count),0)::int FROM exam_attempts a WHERE a.user_id = $1) AS correct,
-       (SELECT COALESCE(avg(a.score_percent),0)::numeric FROM exam_attempts a
-          WHERE a.user_id = $1 AND a.status = 'submitted' AND a.score_percent IS NOT NULL) AS avg_percent,
-       (SELECT COALESCE(focus_minutes,0)::int FROM profiles WHERE user_id = $1) AS focus_minutes,
-       (SELECT COALESCE(experience,0)::int FROM profiles WHERE user_id = $1) AS experience,
-       (SELECT count(*)::int FROM bookmarks WHERE user_id = $1) AS bookmarks,
-       (SELECT count(*)::int FROM room_participants WHERE user_id = $1 AND status = 'active') AS rooms`,
+       (SELECT count(*) FROM exam_attempts WHERE user_id = ?1) AS attempts,
+       (SELECT COALESCE(sum(a.correct_count + a.incorrect_count + a.skipped_count),0)
+          FROM exam_attempts a WHERE a.user_id = ?1) AS answered,
+       (SELECT COALESCE(sum(a.correct_count),0) FROM exam_attempts a WHERE a.user_id = ?1) AS correct,
+       (SELECT COALESCE(avg(a.score_percent),0) FROM exam_attempts a
+          WHERE a.user_id = ?1 AND a.status = 'submitted' AND a.score_percent IS NOT NULL) AS avg_percent,
+       (SELECT COALESCE(focus_minutes,0) FROM profiles WHERE user_id = ?1) AS focus_minutes,
+       (SELECT COALESCE(experience,0) FROM profiles WHERE user_id = ?1) AS experience,
+       (SELECT count(*) FROM bookmarks WHERE user_id = ?1) AS bookmarks,
+       (SELECT count(*) FROM room_participants WHERE user_id = ?1 AND status = 'active') AS rooms`,
     [user.id],
   );
 
@@ -100,14 +100,14 @@ export const PUT = handler(async (req: NextRequest) => {
 
   const updated = await queryOne(
     `UPDATE profiles SET
-        display_name   = COALESCE($2, display_name),
-        bio            = CASE WHEN $3::boolean THEN $4 ELSE bio END,
-        avatar_url     = CASE WHEN $5::boolean THEN $6 ELSE avatar_url END,
-        exam_track     = COALESCE($7, exam_track),
-        academic_level = COALESCE($8, academic_level),
-        goals          = COALESCE($9::jsonb, goals),
-        updated_at     = now()
-      WHERE user_id = $1
+        display_name   = COALESCE(?2, display_name),
+        bio            = CASE WHEN ?3 THEN ?4 ELSE bio END,
+        avatar_url     = CASE WHEN ?5 THEN ?6 ELSE avatar_url END,
+        exam_track     = COALESCE(?7, exam_track),
+        academic_level = COALESCE(?8, academic_level),
+        goals          = COALESCE(?9, goals),
+        updated_at     = datetime('now')
+      WHERE user_id = ?1
       RETURNING display_name`,
     [
       user.id,

@@ -31,13 +31,13 @@ export const GET = handler(async (req: NextRequest) => {
     }>(
       `SELECT n.id, n.type, n.title, n.body, n.href, n.read_at, n.created_at
          FROM notifications n
-        WHERE n.user_id = $1 ${filter}
+        WHERE n.user_id = ?1 ${filter}
         ORDER BY n.created_at DESC
-        LIMIT $2`,
+        LIMIT ?2`,
       params,
     ),
     queryOne<{ c: number }>(
-      `SELECT count(*)::int AS c FROM notifications WHERE user_id = $1 AND read_at IS NULL`,
+      `SELECT count(*) AS c FROM notifications WHERE user_id = ?1 AND read_at IS NULL`,
       [user.id],
     ),
   ]);
@@ -52,14 +52,14 @@ export const POST = handler(async (req: NextRequest) => {
   const body = await readJson(req, notificationReadSchema);
   if (body.all) {
     await query(
-      `UPDATE notifications SET read_at = now() WHERE user_id = $1 AND read_at IS NULL`,
+      `UPDATE notifications SET read_at = datetime('now') WHERE user_id = ?1 AND read_at IS NULL`,
       [user.id],
     );
   } else if (body.ids && body.ids.length > 0) {
     await query(
-      `UPDATE notifications SET read_at = now()
-        WHERE user_id = $1 AND id = ANY($2::uuid[]) AND read_at IS NULL`,
-      [user.id, body.ids],
+      `UPDATE notifications SET read_at = datetime('now')
+        WHERE user_id = ?1 AND id IN (SELECT value FROM json_each(?2)) AND read_at IS NULL`,
+      [user.id, JSON.stringify(body.ids)],
     );
   }
   return ok({ ok: true });

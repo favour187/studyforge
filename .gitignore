@@ -43,3 +43,8 @@ next-env.d.ts
 
 # local database (lives outside the repo anyway, kept out defensively)
 .pgdata/
+
+# local SQLite database (dev only — production uses Cloudflare D1)
+studyforge.db
+studyforge.db-wal
+studyforge.db-shm

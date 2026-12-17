@@ -23,7 +23,7 @@ export const GET = handler(async (req: NextRequest) => {
 
   const status = req.nextUrl.searchParams.get("status");
   const params: unknown[] = [user.id];
-  let where = `a.user_id = $1`;
+  let where = `a.user_id = ?1`;
   if (status === "in_progress" || status === "submitted") {
     params.push(status);
     where += ` AND a.status = $${params.length}`;

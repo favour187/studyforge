@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export default async function CommunityPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const user = (await getCurrentUser())!;
-  const community = await queryOne<{ id: string }>(`SELECT id FROM communities WHERE slug = $1`, [slug]);
+  const community = await queryOne<{ id: string }>(`SELECT id FROM communities WHERE slug = ?1`, [slug]);
   if (!community) notFound();
   return <CommunityDetail slug={slug} currentUserId={user.id} />;
 }

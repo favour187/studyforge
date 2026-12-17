@@ -19,7 +19,7 @@ export const GET = handler(async () => {
   if (!user) throw new HttpError(401, "Sign in required.", "unauthenticated");
 
   const profile = await queryOne<{ locale: string; timezone: string; display_name: string }>(
-    `SELECT locale, timezone, display_name FROM profiles WHERE user_id = $1`,
+    `SELECT locale, timezone, display_name FROM profiles WHERE user_id = ?1`,
     [user.id],
   );
 
@@ -44,18 +44,18 @@ export const PUT = handler(async (req: NextRequest) => {
       throw new HttpError(400, "Enter your current password to set a new one.", "password_required");
     }
     const row = await queryOne<{ password_hash: string }>(
-      `SELECT password_hash FROM users WHERE id = $1`,
+      `SELECT password_hash FROM users WHERE id = ?1`,
       [user.id],
     );
     if (!row || !(await verifyPassword(body.currentPassword, row.password_hash))) {
       throw new HttpError(400, "Current password is incorrect.", "bad_password");
     }
-    await query(`UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1`, [
+    await query(`UPDATE users SET password_hash = ?2, updated_at = datetime('now') WHERE id = ?1`, [
       user.id,
       await hashPassword(body.newPassword),
     ]);
     // Replace every session (including this one) and hand the client a fresh cookie
-    await query(`DELETE FROM sessions WHERE user_id = $1`, [user.id]);
+    await query(`DELETE FROM sessions WHERE user_id = ?1`, [user.id]);
     const token = await createSession(user.id, {});
     await setSessionCookie(token);
   }
@@ -63,10 +63,10 @@ export const PUT = handler(async (req: NextRequest) => {
   if (body.locale || body.timezone) {
     await query(
       `UPDATE profiles SET
-         locale    = COALESCE($2, locale),
-         timezone  = COALESCE($3, timezone),
-         updated_at = now()
-       WHERE user_id = $1`,
+         locale    = COALESCE(?2, locale),
+         timezone  = COALESCE(?3, timezone),
+         updated_at = datetime('now')
+       WHERE user_id = ?1`,
       [user.id, body.locale ?? null, body.timezone ?? null],
     );
   }

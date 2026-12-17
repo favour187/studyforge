@@ -15,13 +15,13 @@ export const POST = handler(async (req: NextRequest) => {
 
   const { communityId } = await readJson(req, schema);
   const community = await queryOne<{ id: string; owner_id: string | null }>(
-    `SELECT id, owner_id FROM communities WHERE id = $1`,
+    `SELECT id, owner_id FROM communities WHERE id = ?1`,
     [communityId],
   );
   if (!community) throw new HttpError(404, "Community not found.", "not_found");
 
   const existing = await queryOne<{ role: string }>(
-    `SELECT role FROM community_members WHERE community_id = $1 AND user_id = $2`,
+    `SELECT role FROM community_members WHERE community_id = ?1 AND user_id = ?2`,
     [communityId, user.id],
   );
 
@@ -29,18 +29,18 @@ export const POST = handler(async (req: NextRequest) => {
     if (community.owner_id === user.id) {
       throw new HttpError(409, "You own this community — it can't be left.", "owner");
     }
-    await query(`DELETE FROM community_members WHERE community_id = $1 AND user_id = $2`, [communityId, user.id]);
+    await query(`DELETE FROM community_members WHERE community_id = ?1 AND user_id = ?2`, [communityId, user.id]);
     await query(
-      `UPDATE communities SET member_count = GREATEST(0, member_count - 1) WHERE id = $1`,
+      `UPDATE communities SET member_count = max(0, member_count - 1) WHERE id = ?1`,
       [communityId],
     );
     return ok({ joined: false });
   }
 
   await query(
-    `INSERT INTO community_members (community_id, user_id, role) VALUES ($1,$2,'member')`,
+    `INSERT INTO community_members (community_id, user_id, role) VALUES (?1,?2,'member')`,
     [communityId, user.id],
   );
-  await query(`UPDATE communities SET member_count = member_count + 1 WHERE id = $1`, [communityId]);
+  await query(`UPDATE communities SET member_count = member_count + 1 WHERE id = ?1`, [communityId]);
   return ok({ joined: true });
 });

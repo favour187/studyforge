@@ -17,8 +17,8 @@ export const POST = handler(async (req: NextRequest) => {
   // Subjects must exist (and belong to the chosen exam when provided)
   if (body.subjects.length > 0) {
     const rows = await query<{ id: string }>(
-      `SELECT id FROM subjects WHERE id = ANY($1::uuid[])`,
-      [body.subjects],
+      `SELECT id FROM subjects WHERE id IN (SELECT value FROM json_each(?1))`,
+      [JSON.stringify(body.subjects)],
     );
     if (rows.length !== body.subjects.length) {
       throw new HttpError(400, "One or more selected subjects are invalid.", "bad_subjects");
@@ -27,15 +27,15 @@ export const POST = handler(async (req: NextRequest) => {
 
   await query(
     `UPDATE profiles
-        SET display_name   = COALESCE(NULLIF($2, ''), display_name),
-            exam_track     = $3,
-            academic_level = COALESCE(NULLIF($4, ''), academic_level),
-            subjects       = $5::jsonb,
-            goals          = $6::jsonb,
-            timezone       = COALESCE(NULLIF($7, ''), timezone),
+        SET display_name   = COALESCE(NULLIF(?2, ''), display_name),
+            exam_track     = ?3,
+            academic_level = COALESCE(NULLIF(?4, ''), academic_level),
+            subjects       = ?5,
+            goals          = ?6,
+            timezone       = COALESCE(NULLIF(?7, ''), timezone),
             onboarded      = true,
-            updated_at     = now()
-      WHERE user_id = $1`,
+            updated_at     = datetime('now')
+      WHERE user_id = ?1`,
     [
       user.id,
       body.displayName ?? "",
@@ -49,7 +49,7 @@ export const POST = handler(async (req: NextRequest) => {
 
   // First study plan so the planner is never empty on day one
   const existing = await queryOne(
-    `SELECT id FROM study_plans WHERE user_id = $1 AND archived_at IS NULL LIMIT 1`,
+    `SELECT id FROM study_plans WHERE user_id = ?1 AND archived_at IS NULL LIMIT 1`,
     [user.id],
   );
   if (!existing) {
@@ -58,18 +58,18 @@ export const POST = handler(async (req: NextRequest) => {
     end.setDate(end.getDate() + 30);
     const plan = await queryOne<{ id: string }>(
       `INSERT INTO study_plans (user_id, title, start_date, end_date)
-       VALUES ($1, $2, $3::date, $4::date) RETURNING id`,
+       VALUES (?1, ?2, ?3, ?4) RETURNING id`,
       [user.id, "My 30-day preparation plan", start.toISOString().slice(0, 10), end.toISOString().slice(0, 10)],
     );
     if (plan) {
       await query(
         `INSERT INTO plan_tasks (plan_id, user_id, title, scheduled_date, duration_minutes)
-         VALUES ($1, $2, 'Take a diagnostic practice test', $3::date, 40)`,
+         VALUES (?1, ?2, 'Take a diagnostic practice test', ?3, 40)`,
         [plan.id, user.id, start.toISOString().slice(0, 10)],
       );
       await query(
         `INSERT INTO plan_tasks (plan_id, user_id, title, scheduled_date, duration_minutes)
-         VALUES ($1, $2, 'Review every topic you got wrong today', $3::date, 30)`,
+         VALUES (?1, ?2, 'Review every topic you got wrong today', ?3, 30)`,
         [plan.id, user.id, new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)],
       );
     }
@@ -78,7 +78,7 @@ export const POST = handler(async (req: NextRequest) => {
   // Welcome notification
   await query(
     `INSERT INTO notifications (user_id, type, title, body, href)
-     VALUES ($1, 'welcome', 'Welcome to StudyForge', 'Run your first timed CBT to get a baseline score and personalised recommendations.', '/exams')`,
+     VALUES (?1, 'welcome', 'Welcome to StudyForge', 'Run your first timed CBT to get a baseline score and personalised recommendations.', '/exams')`,
     [user.id],
   );
 

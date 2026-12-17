@@ -16,14 +16,14 @@ export const POST = handler(async (req: NextRequest) => {
   const { email, password } = await readJson(req, loginSchema);
 
   const user = await queryOne<{ id: string; password_hash: string; status: string }>(
-    `SELECT id, password_hash, status FROM users WHERE lower(email) = $1`,
+    `SELECT id, password_hash, status FROM users WHERE lower(email) = ?1`,
     [email],
   );
 
   // Constant-ish work even when the user doesn't exist, to blunt timing attacks
   const valid = user
     ? await verifyPassword(password, user.password_hash)
-    : await verifyPassword(password, "scrypt$16384$8$1$AAAAAAAAAAAAAAAAAAAAAA==$AAAA");
+    : await verifyPassword(password, "scrypt?16384?8?1$AAAAAAAAAAAAAAAAAAAAAA==$AAAA");
 
   if (!user || !valid) {
     return fail(401, "Incorrect email or password.", { code: "invalid_credentials" });
@@ -39,11 +39,11 @@ export const POST = handler(async (req: NextRequest) => {
   await setSessionCookie(token);
 
   const profile = await queryOne<{ display_name: string; onboarded: boolean; exam_track: string | null }>(
-    `SELECT display_name, onboarded, exam_track FROM profiles WHERE user_id = $1`,
+    `SELECT display_name, onboarded, exam_track FROM profiles WHERE user_id = ?1`,
     [user.id],
   );
 
-  await query(`UPDATE users SET last_login_at = now() WHERE id = $1`, [user.id]);
+  await query(`UPDATE users SET last_login_at = datetime('now') WHERE id = ?1`, [user.id]);
 
   return ok({
     user: {

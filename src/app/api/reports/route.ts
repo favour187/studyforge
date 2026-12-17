@@ -14,7 +14,7 @@ export const POST = handler(async (req: NextRequest) => {
   const body = await readJson(req, reportCreateSchema);
   await query(
     `INSERT INTO content_reports (reporter_id, target_type, target_id, reason, details)
-     VALUES ($1,$2,$3,$4,$5)`,
+     VALUES (?1,?2,?3,?4,?5)`,
     [user.id, body.targetType, body.targetId, body.reason, body.details ?? null],
   );
   return created({ ok: true, message: "Report submitted. A moderator will review it." });

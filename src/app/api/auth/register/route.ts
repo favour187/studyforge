@@ -14,7 +14,7 @@ export const POST = handler(async (req: NextRequest) => {
 
   const { email, password, displayName } = await readJson(req, registerSchema);
 
-  const existing = await queryOne<{ id: string }>(`SELECT id FROM users WHERE lower(email) = $1`, [email]);
+  const existing = await queryOne<{ id: string }>(`SELECT id FROM users WHERE lower(email) = ?1`, [email]);
   if (existing) {
     // Do not confirm account existence beyond what's unavoidable; keep message generic-ish
     // but a duplicate sign-up is a common, recoverable UX case.
@@ -25,14 +25,14 @@ export const POST = handler(async (req: NextRequest) => {
 
   const passwordHash = await hashPassword(password);
   const user = await queryOne<{ id: string }>(
-    `INSERT INTO users (email, password_hash) VALUES ($1, $2)
+    `INSERT INTO users (email, password_hash) VALUES (?1, ?2)
       RETURNING id`,
     [email, passwordHash],
   );
   if (!user) return fail(500, "Could not create your account. Please try again.");
 
   await queryOne(
-    `INSERT INTO profiles (user_id, display_name) VALUES ($1, $2) RETURNING user_id`,
+    `INSERT INTO profiles (user_id, display_name) VALUES (?1, ?2) RETURNING user_id`,
     [user.id, displayName],
   );
 

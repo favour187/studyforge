@@ -64,14 +64,14 @@ export async function loadRoomState(roomId: string, userId: string): Promise<Roo
     archived_at: Date | null;
     visibility: string;
     focused_question_id: string | null;
-  }>(`SELECT id, name, owner_id, archived_at, visibility, focused_question_id FROM study_rooms WHERE id = $1`, [
+  }>(`SELECT id, name, owner_id, archived_at, visibility, focused_question_id FROM study_rooms WHERE id = ?1`, [
     roomId,
   ]);
   if (!room) return null;
 
   // Access: owner, active participant, or a public room anyone can peek into
   const membership = await queryOne<{ role: Participant["role"]; status: string }>(
-    `SELECT role, status FROM room_participants WHERE room_id = $1 AND user_id = $2`,
+    `SELECT role, status FROM room_participants WHERE room_id = ?1 AND user_id = ?2`,
     [roomId, userId],
   );
   const isMember = membership?.status === "active";
@@ -90,7 +90,7 @@ export async function loadRoomState(roomId: string, userId: string): Promise<Roo
       `SELECT p.user_id, pr.display_name, pr.avatar_url, p.role, p.joined_at
          FROM room_participants p
          JOIN profiles pr ON pr.user_id = p.user_id
-        WHERE p.room_id = $1 AND p.status = 'active'
+        WHERE p.room_id = ?1 AND p.status = 'active'
         ORDER BY p.joined_at ASC`,
       [roomId],
     ),
@@ -107,7 +107,7 @@ export async function loadRoomState(roomId: string, userId: string): Promise<Roo
       `SELECT m.id, m.user_id, pr.display_name, pr.avatar_url, m.kind, m.body, m.payload, m.created_at
          FROM room_messages m
          LEFT JOIN profiles pr ON pr.user_id = m.user_id
-        WHERE m.room_id = $1
+        WHERE m.room_id = ?1
         ORDER BY m.created_at DESC
         LIMIT 60`,
       [roomId],
@@ -115,7 +115,7 @@ export async function loadRoomState(roomId: string, userId: string): Promise<Roo
     query<{ seq: number; type: string; payload: Record<string, unknown>; actor_id: string | null; created_at: Date }>(
       `SELECT seq, type, payload, actor_id, created_at
          FROM whiteboard_events
-        WHERE doc_id = (SELECT id FROM whiteboard_documents WHERE room_id = $1)
+        WHERE doc_id = (SELECT id FROM whiteboard_documents WHERE room_id = ?1)
         ORDER BY seq ASC
         LIMIT 3000`,
       [roomId],
@@ -125,7 +125,7 @@ export async function loadRoomState(roomId: string, userId: string): Promise<Roo
           id: string;
           stem: string;
           subject_name: string;
-        }>(`SELECT q.id, q.stem, s.name AS subject_name FROM questions q JOIN subjects s ON s.id = q.subject_id WHERE q.id = $1`, [
+        }>(`SELECT q.id, q.stem, s.name AS subject_name FROM questions q JOIN subjects s ON s.id = q.subject_id WHERE q.id = ?1`, [
             room.focused_question_id,
           ])
       : Promise.resolve(null),
@@ -137,7 +137,7 @@ export async function loadRoomState(roomId: string, userId: string): Promise<Roo
   let focusedQuestion: RoomState["focusedQuestion"] = null;
   if (focused) {
     const options = await query<{ id: string; label: string; text: string }>(
-      `SELECT id, label, text FROM question_options WHERE question_id = $1 ORDER BY position`,
+      `SELECT id, label, text FROM question_options WHERE question_id = ?1 ORDER BY position`,
       [focused.id],
     );
     focusedQuestion = { id: focused.id, stem: focused.stem, subjectName: focused.subject_name, options };
@@ -202,7 +202,7 @@ async function refreshPresence(roomId: string, transport: Transport) {
   }>(
     `SELECT p.user_id, pr.display_name, pr.avatar_url, p.role
        FROM room_participants p JOIN profiles pr ON pr.user_id = p.user_id
-      WHERE p.room_id = $1 AND p.status = 'active'`,
+      WHERE p.room_id = ?1 AND p.status = 'active'`,
     [roomId],
   );
   const live = roomPresence.get(roomId) ?? new Map();
@@ -300,10 +300,10 @@ export async function handleMessage(
       }
       const access = await queryOne<{ id: string }>(
         `SELECT r.id FROM study_rooms r
-          WHERE r.id = $1 AND r.archived_at IS NULL
+          WHERE r.id = ?1 AND r.archived_at IS NULL
             AND (r.visibility = 'public'
                  OR EXISTS (SELECT 1 FROM room_participants p
-                            WHERE p.room_id = r.id AND p.user_id = $2 AND p.status = 'active'))`,
+                            WHERE p.room_id = r.id AND p.user_id = ?2 AND p.status = 'active'))`,
         [raw.room, conn.userId],
       );
       if (!access) {
@@ -313,7 +313,7 @@ export async function handleMessage(
 
       const row = await queryOne<{ id: string; created_at: Date }>(
         `INSERT INTO room_messages (room_id, user_id, kind, body, payload)
-         VALUES ($1,$2,$3,$4,$5::jsonb) RETURNING id, created_at`,
+         VALUES (?1,?2,?3,?4,?5) RETURNING id, created_at`,
         [raw.room, conn.userId, raw.kind ?? "text", body, JSON.stringify(raw.payload ?? {})],
       );
       if (!row) return;
@@ -344,10 +344,10 @@ export async function handleMessage(
 
       const access = await queryOne<{ id: string }>(
         `SELECT r.id FROM study_rooms r
-          WHERE r.id = $1
+          WHERE r.id = ?1
             AND (r.visibility = 'public'
                  OR EXISTS (SELECT 1 FROM room_participants p
-                            WHERE p.room_id = r.id AND p.user_id = $2 AND p.status = 'active'))`,
+                            WHERE p.room_id = r.id AND p.user_id = ?2 AND p.status = 'active'))`,
         [raw.room, conn.userId],
       );
       if (!access) {
@@ -361,25 +361,25 @@ export async function handleMessage(
       const persisted = await withTransaction(async (tx) => {
         const { rows: docRows } = await tx.query<{ id: string }>(
           `INSERT INTO whiteboard_documents (room_id, created_by)
-           VALUES ($1,$2)
-           ON CONFLICT (room_id) DO UPDATE SET updated_at = now()
+           VALUES (?1,?2)
+           ON CONFLICT (room_id) DO UPDATE SET updated_at = datetime('now')
            RETURNING id`,
           [raw.room, conn.userId],
         );
         const docId = docRows[0].id;
         const { rows } = await tx.query<{ seq: number }>(
-          `UPDATE whiteboard_documents SET seq = seq + 1, updated_at = now()
-            WHERE id = $1 RETURNING seq`,
+          `UPDATE whiteboard_documents SET seq = seq + 1, updated_at = datetime('now')
+            WHERE id = ?1 RETURNING seq`,
           [docId],
         );
         const seq = rows[0].seq;
         await tx.query(
           `INSERT INTO whiteboard_events (doc_id, seq, actor_id, type, payload)
-           VALUES ($1,$2,$3,$4,$5::jsonb)`,
+           VALUES (?1,?2,?3,?4,?5)`,
           [docId, seq, conn.userId, authored.type, JSON.stringify(authored)],
         );
         if (authored.type === "clear") {
-          await tx.query(`UPDATE whiteboard_documents SET cleared_at = now() WHERE id = $1`, [docId]);
+          await tx.query(`UPDATE whiteboard_documents SET cleared_at = datetime('now') WHERE id = ?1`, [docId]);
         }
         return { seq };
       });
@@ -397,8 +397,8 @@ export async function handleMessage(
       const access = await queryOne<{ id: string; owner_id: string; role: string | null }>(
         `SELECT r.id, r.owner_id, p.role
            FROM study_rooms r
-           LEFT JOIN room_participants p ON p.room_id = r.id AND p.user_id = $2 AND p.status = 'active'
-          WHERE r.id = $1`,
+           LEFT JOIN room_participants p ON p.room_id = r.id AND p.user_id = ?2 AND p.status = 'active'
+          WHERE r.id = ?1`,
         [raw.room, conn.userId],
       );
       if (!access) {
@@ -415,15 +415,15 @@ export async function handleMessage(
       if (raw.questionId) {
         const inRoom = await queryOne(
           `SELECT 1 FROM questions q
-            WHERE q.id = $1
-              AND (q.subject_id = (SELECT subject_id FROM study_rooms WHERE id = $2)
-                   OR q.exam_id = (SELECT exam_id FROM study_rooms WHERE id = $2)
-                   OR (SELECT subject_id FROM study_rooms WHERE id = $2) IS NULL)`,
+            WHERE q.id = ?1
+              AND (q.subject_id = (SELECT subject_id FROM study_rooms WHERE id = ?2)
+                   OR q.exam_id = (SELECT exam_id FROM study_rooms WHERE id = ?2)
+                   OR (SELECT subject_id FROM study_rooms WHERE id = ?2) IS NULL)`,
           [raw.questionId, raw.room],
         );
         if (!inRoom) {
           // Allow any active question — subject binding is a nicety, not a gate
-          const active = await queryOne(`SELECT 1 FROM questions WHERE id = $1 AND is_active`, [raw.questionId]);
+          const active = await queryOne(`SELECT 1 FROM questions WHERE id = ?1 AND is_active`, [raw.questionId]);
           if (!active) {
             conn.send({ t: "error", code: "bad_question", message: "Question not found." });
             return;
@@ -431,7 +431,7 @@ export async function handleMessage(
         }
       }
 
-      await query(`UPDATE study_rooms SET focused_question_id = $2, updated_at = now() WHERE id = $1`, [
+      await query(`UPDATE study_rooms SET focused_question_id = ?2, updated_at = datetime('now') WHERE id = ?1`, [
         raw.room,
         raw.questionId ?? null,
       ]);
@@ -439,12 +439,12 @@ export async function handleMessage(
       let question: RoomState["focusedQuestion"] = null;
       if (raw.questionId) {
         const q = await queryOne<{ id: string; stem: string; subject_name: string }>(
-          `SELECT q.id, q.stem, s.name AS subject_name FROM questions q JOIN subjects s ON s.id = q.subject_id WHERE q.id = $1`,
+          `SELECT q.id, q.stem, s.name AS subject_name FROM questions q JOIN subjects s ON s.id = q.subject_id WHERE q.id = ?1`,
           [raw.questionId],
         );
         if (q) {
           const options = await query<{ id: string; label: string; text: string }>(
-            `SELECT id, label, text FROM question_options WHERE question_id = $1 ORDER BY position`,
+            `SELECT id, label, text FROM question_options WHERE question_id = ?1 ORDER BY position`,
             [q.id],
           );
           question = { id: q.id, stem: q.stem, subjectName: q.subject_name, options };

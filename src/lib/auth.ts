@@ -77,7 +77,7 @@ export async function createSession(
   const ttlDays = env().SESSION_TTL_DAYS;
   await query(
     `INSERT INTO sessions (user_id, token_hash, user_agent, ip, expires_at)
-     VALUES ($1, $2, $3, $4, now() + ($5 || ' days')::interval)`,
+     VALUES (?1, ?2, ?3, ?4, datetime('now', '+' || ?5 || ' days'))`,
     [userId, hashToken(token), meta.userAgent?.slice(0, 400) ?? null, meta.ip ?? null, String(ttlDays)],
   );
   return token;
@@ -85,14 +85,14 @@ export async function createSession(
 
 export async function revokeSession(token: string): Promise<void> {
   await query(
-    `UPDATE sessions SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL`,
+    `UPDATE sessions SET revoked_at = datetime('now') WHERE token_hash = ?1 AND revoked_at IS NULL`,
     [hashToken(token)],
   );
 }
 
 export async function revokeAllSessions(userId: string): Promise<void> {
   await query(
-    `UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`,
+    `UPDATE sessions SET revoked_at = datetime('now') WHERE user_id = ?1 AND revoked_at IS NULL`,
     [userId],
   );
 }
@@ -121,7 +121,7 @@ export async function getUserByToken(token: string): Promise<AuthUser | null> {
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        LEFT JOIN profiles p ON p.user_id = u.id
-      WHERE s.token_hash = $1`,
+      WHERE s.token_hash = ?1`,
     [hashToken(token)],
   );
   if (!row) return null;
@@ -129,7 +129,7 @@ export async function getUserByToken(token: string): Promise<AuthUser | null> {
   if (row.status !== "active") return null;
 
   // Opportunistic touch (throttled) so idle sessions don't churn writes
-  void query(`UPDATE sessions SET last_seen_at = now() WHERE id = $1 AND last_seen_at < now() - interval '5 minutes'`, [row.id]).catch(() => {});
+  void query(`UPDATE sessions SET last_seen_at = datetime('now') WHERE id = ?1 AND last_seen_at < datetime('now') - interval '5 minutes'`, [row.id]).catch(() => {});
 
   return {
     id: row.user_id,

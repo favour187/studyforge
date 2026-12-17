@@ -15,13 +15,13 @@ export default async function RoomPage({ params }: { params: Promise<{ id: strin
   const user = (await getCurrentUser())!;
 
   const room = await queryOne<{ id: string; code: string; owner_id: string; visibility: string; archived_at: Date | null }>(
-    `SELECT id, code, owner_id, visibility, archived_at FROM study_rooms WHERE id = $1`,
+    `SELECT id, code, owner_id, visibility, archived_at FROM study_rooms WHERE id = ?1`,
     [id],
   );
   if (!room) notFound();
 
   const membership = await queryOne<{ status: string }>(
-    `SELECT status FROM room_participants WHERE room_id = $1 AND user_id = $2`,
+    `SELECT status FROM room_participants WHERE room_id = ?1 AND user_id = ?2`,
     [id, user.id],
   );
 

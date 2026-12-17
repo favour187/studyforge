@@ -23,11 +23,11 @@ export const POST = handler(async (req: NextRequest) => {
   const body = await readJson(req, startSchema);
 
   // Close any session still open
-  await query(`UPDATE study_sessions SET ended_at = now() WHERE user_id = $1 AND ended_at IS NULL`, [user.id]);
+  await query(`UPDATE study_sessions SET ended_at = datetime('now') WHERE user_id = ?1 AND ended_at IS NULL`, [user.id]);
 
   const row = await queryOne<{ id: string }>(
     `INSERT INTO study_sessions (user_id, notes, kind, started_at)
-     VALUES ($1,$2,$3,now()) RETURNING id`,
+     VALUES (?1,?2,?3,datetime('now')) RETURNING id`,
     [user.id, body.label ?? null, body.kind],
   );
   if (!row) throw new HttpError(500, "Could not start the session.");
@@ -43,17 +43,17 @@ export const PATCH = handler(async (req: NextRequest) => {
 
   const row = await queryOne<{ seconds: number }>(
     `UPDATE study_sessions
-        SET ended_at = now()
-      WHERE id = $1 AND user_id = $2 AND ended_at IS NULL
-      RETURNING EXTRACT(EPOCH FROM (now() - started_at))::int AS seconds`,
+        SET ended_at = datetime('now')
+      WHERE id = ?1 AND user_id = ?2 AND ended_at IS NULL
+      RETURNING (strftime('%s', datetime('now')) - strftime('%s', started_at)) AS seconds`,
     [body.sessionId, user.id],
   );
   if (!row) throw new HttpError(404, "Session not found or already closed.", "not_found");
 
   const minutes = Math.max(1, Math.round(row.seconds / 60));
   await query(
-    `UPDATE profiles SET focus_minutes = focus_minutes + $2, experience = experience + $2
-      WHERE user_id = $1`,
+    `UPDATE profiles SET focus_minutes = focus_minutes + ?2, experience = experience + ?2
+      WHERE user_id = ?1`,
     [user.id, minutes],
   );
 

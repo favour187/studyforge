@@ -29,7 +29,7 @@ export const GET = handler(async () => {
   }>(
     `SELECT id, title AS name, start_date, end_date, goal_minutes, status
        FROM study_plans
-      WHERE user_id = $1 AND status = 'active'
+      WHERE user_id = ?1 AND status = 'active'
       ORDER BY created_at DESC LIMIT 1`,
     [user.id],
   );
@@ -50,14 +50,14 @@ export const GET = handler(async () => {
         subject_name: string | null;
         subject_colour: string | null;
       }>(
-        `SELECT t.id, t.title, t.kind, to_char(t.scheduled_date,'YYYY-MM-DD') AS scheduled_for,
-                to_char(t.start_time,'HH24:MI') AS scheduled_time, t.duration_minutes AS minutes,
+        `SELECT t.id, t.title, t.kind, strftime('%Y-%m-%d', t.scheduled_date) AS scheduled_for,
+                strftime('%H:%M', t.start_time) AS scheduled_time, t.duration_minutes AS minutes,
                 (t.status = 'done') AS completed, t.completed_at,
                 t.subject_id, t.topic_id, t.exam_id,
                 s.name AS subject_name, s.colour AS subject_colour
            FROM plan_tasks t
            LEFT JOIN subjects s ON s.id = t.subject_id
-          WHERE t.plan_id = $1
+          WHERE t.plan_id = ?1
           ORDER BY t.scheduled_date, COALESCE(t.start_time,'00:00'), t.created_at`,
         [plan.id],
       )
@@ -72,10 +72,10 @@ export const GET = handler(async () => {
     label: string | null;
   }>(
     `SELECT id, started_at, ended_at,
-            EXTRACT(EPOCH FROM (COALESCE(ended_at, now()) - started_at))::int AS seconds,
+            CAST(strftime('%s', COALESCE(ended_at, datetime('now'))) - strftime('%s', started_at) AS INTEGER) AS seconds,
             kind, notes AS label
        FROM study_sessions
-      WHERE user_id = $1 AND ended_at IS NOT NULL
+      WHERE user_id = ?1 AND ended_at IS NOT NULL
       ORDER BY started_at DESC
       LIMIT 30`,
     [user.id],
@@ -93,7 +93,7 @@ export const POST = handler(async (req: NextRequest) => {
 
   // Only one active plan at a time
   await query(
-    `UPDATE study_plans SET status = 'archived' WHERE user_id = $1 AND status = 'active'`,
+    `UPDATE study_plans SET status = 'archived' WHERE user_id = ?1 AND status = 'active'`,
     [user.id],
   );
 
@@ -104,7 +104,7 @@ export const POST = handler(async (req: NextRequest) => {
 
   const row = await queryOne<{ id: string }>(
     `INSERT INTO study_plans (user_id, title, start_date, end_date, goal_minutes, exam_id, status)
-     VALUES ($1,$2,$3,$4,$5,$6,'active') RETURNING id`,
+     VALUES (?1,?2,?3,?4,?5,?6,'active') RETURNING id`,
     [user.id, body.name, body.startDate, endDate, body.goalMinutes ?? 1200, body.examId ?? null],
   );
   if (!row) throw new HttpError(500, "Could not create the plan.");

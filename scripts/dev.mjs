@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Local development orchestrator: PostgreSQL → migrations → realtime server → Next.js.
+ * Local development orchestrator: SQLite migrations → realtime server → Next.js.
  * Usage: npm run dev:all
  */
 import { spawn, spawnSync } from "node:child_process";
@@ -13,15 +13,8 @@ function run(cmd, args, opts = {}) {
   return spawnSync(cmd, args, { cwd: ROOT, stdio: "inherit", ...opts });
 }
 
-console.log("▸ Starting PostgreSQL…");
-const pg = run(process.execPath, ["scripts/pg.mjs", "start"]);
-if (pg.status !== 0) {
-  console.error("PostgreSQL failed to start.");
-  process.exit(1);
-}
-
-console.log("▸ Applying migrations…");
-const mig = run(process.execPath, ["scripts/migrate.mjs"]);
+console.log("▸ Applying SQLite migrations…");
+const mig = run(process.execPath, ["scripts/sqlite.mjs", "migrate"]);
 if (mig.status !== 0) process.exit(1);
 
 const children = [];

@@ -39,13 +39,13 @@ async function loadQuestionContext(
        FROM questions q
        JOIN subjects s ON s.id = q.subject_id
        LEFT JOIN topics t ON t.id = q.topic_id
-      WHERE q.id = $1`,
+      WHERE q.id = ?1`,
     [questionId],
   );
   if (!q) return null;
 
   const options = await query<{ label: string; text: string; is_correct: boolean }>(
-    `SELECT label, text, is_correct FROM question_options WHERE question_id = $1 ORDER BY position`,
+    `SELECT label, text, is_correct FROM question_options WHERE question_id = ?1 ORDER BY position`,
     [questionId],
   );
 
@@ -53,13 +53,13 @@ async function loadQuestionContext(
   let meta: { is_correct?: boolean; selected_label?: string | null; correct_label?: string | null } = {};
   if (attemptId) {
     const ans = await queryOne<{ option_id: string | null; is_correct: boolean | null }>(
-      `SELECT option_id, is_correct FROM attempt_answers WHERE attempt_id = $1 AND question_id = $2`,
+      `SELECT option_id, is_correct FROM attempt_answers WHERE attempt_id = ?1 AND question_id = ?2`,
       [attemptId, questionId],
     );
     if (ans) {
       const selected = options.find((o) => o.text && ans.option_id);
       const selectedRow = ans.option_id
-        ? await queryOne<{ label: string }>(`SELECT label FROM question_options WHERE id = $1`, [ans.option_id])
+        ? await queryOne<{ label: string }>(`SELECT label FROM question_options WHERE id = ?1`, [ans.option_id])
         : null;
       meta = {
         is_correct: ans.is_correct ?? undefined,
@@ -94,7 +94,7 @@ export const POST = handler(async (req: NextRequest) => {
   }
 
   const profile: { academic_level: string | null } | null = await queryOne(
-    `SELECT academic_level FROM profiles WHERE user_id = $1`,
+    `SELECT academic_level FROM profiles WHERE user_id = ?1`,
     [user.id],
   );
 
@@ -102,14 +102,14 @@ export const POST = handler(async (req: NextRequest) => {
   let conversationId = body.conversationId ?? null;
   if (conversationId) {
     const owns = await queryOne(
-      `SELECT 1 FROM ai_conversations WHERE id = $1 AND user_id = $2`,
+      `SELECT 1 FROM ai_conversations WHERE id = ?1 AND user_id = ?2`,
       [conversationId, user.id],
     );
     if (!owns) throw new HttpError(404, "Conversation not found.", "not_found");
   } else {
     const createdRow = await queryOne<{ id: string }>(
       `INSERT INTO ai_conversations (user_id, title, context_type, context_id, subject_id)
-       VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+       VALUES (?1,?2,?3,?4,?5) RETURNING id`,
       [
         user.id,
         body.message.slice(0, 60) || "New conversation",
@@ -125,7 +125,7 @@ export const POST = handler(async (req: NextRequest) => {
   // ---------------------------------------------------------- history
   const history = await query<{ role: "user" | "assistant"; content: string }>(
     `SELECT role, content FROM ai_messages
-      WHERE conversation_id = $1 AND role IN ('user','assistant')
+      WHERE conversation_id = ?1 AND role IN ('user','assistant')
       ORDER BY created_at ASC
       LIMIT 20`,
     [conversationId],
@@ -170,15 +170,15 @@ export const POST = handler(async (req: NextRequest) => {
   // ----------------------------------------------------------- persist
   await query(
     `INSERT INTO ai_messages (conversation_id, role, content, provider, model, tokens_used, metadata)
-     VALUES ($1,'user',$2,NULL,NULL,NULL,$3::jsonb)`,
+     VALUES (?1,'user',?2,NULL,NULL,NULL,?3)`,
     [conversationId, body.message, JSON.stringify({ questionId: body.questionId ?? null })],
   );
   await query(
     `INSERT INTO ai_messages (conversation_id, role, content, provider, model, tokens_used, metadata)
-     VALUES ($1,'assistant',$2,$3,$4,$5::bigint,$6::jsonb)`,
+     VALUES (?1,'assistant',?2,?3,?4,?5,?6)`,
     [conversationId, reply, provider, model, tokens, JSON.stringify({ contextType: body.contextType })],
   );
-  await query(`UPDATE ai_conversations SET updated_at = now() WHERE id = $1`, [conversationId]);
+  await query(`UPDATE ai_conversations SET updated_at = datetime('now') WHERE id = ?1`, [conversationId]);
 
   const status = providerStatus();
 
@@ -203,9 +203,9 @@ export const GET = handler(async () => {
     message_count: number;
   }>(
     `SELECT c.id, c.title, c.context_type, c.updated_at,
-            (SELECT count(*)::int FROM ai_messages m WHERE m.conversation_id = c.id) AS message_count
+            (SELECT count(*) FROM ai_messages m WHERE m.conversation_id = c.id) AS message_count
        FROM ai_conversations c
-      WHERE c.user_id = $1
+      WHERE c.user_id = ?1
       ORDER BY c.updated_at DESC
       LIMIT 30`,
     [user.id],

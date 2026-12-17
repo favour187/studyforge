@@ -17,13 +17,13 @@ export const GET = handler(async (_req: NextRequest, ctx: { params: Promise<{ id
   const { id } = await ctx.params;
 
   const attempt = await queryOne<AttemptRow>(
-    `SELECT * FROM exam_attempts WHERE id = $1 AND user_id = $2`,
+    `SELECT * FROM exam_attempts WHERE id = ?1 AND user_id = ?2`,
     [id, user.id],
   );
   if (!attempt) throw new HttpError(404, "Attempt not found.", "not_found");
 
   const exam = await queryOne<{ name: string; slug: string; duration_minutes: number }>(
-    `SELECT name, slug, duration_minutes FROM examinations WHERE id = $1`,
+    `SELECT name, slug, duration_minutes FROM examinations WHERE id = ?1`,
     [attempt.exam_id],
   );
 
@@ -38,7 +38,7 @@ export const GET = handler(async (_req: NextRequest, ctx: { params: Promise<{ id
   const questions = await loadAttemptQuestions(attempt);
   const answers = await query<{ question_id: string; option_id: string | null }>(
     `SELECT question_id, option_id FROM attempt_answers
-      WHERE attempt_id = $1 AND option_id IS NOT NULL`,
+      WHERE attempt_id = ?1 AND option_id IS NOT NULL`,
     [id],
   );
 
@@ -47,7 +47,7 @@ export const GET = handler(async (_req: NextRequest, ctx: { params: Promise<{ id
     const { submitAttempt } = await import("@/lib/attempts");
     const result = await submitAttempt(user.id, id, { timedOut: true });
     const review = await loadReview(user.id, id);
-    const fresh = await queryOne<AttemptRow>(`SELECT * FROM exam_attempts WHERE id = $1`, [id]);
+    const fresh = await queryOne<AttemptRow>(`SELECT * FROM exam_attempts WHERE id = ?1`, [id]);
     return ok({ attempt: publicAttempt(fresh!), exam, result, review, expired: true });
   }
 
