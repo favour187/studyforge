@@ -13,7 +13,13 @@
     "db:reset": "node scripts/sqlite.mjs reset",
     "realtime": "tsx server/realtime.ts",
     "dev:all": "node scripts/dev.mjs",
-    "db:status": "node scripts/sqlite.mjs status"
+    "db:status": "node scripts/sqlite.mjs status",
+    "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
+    "upload": "opennextjs-cloudflare build && opennextjs-cloudflare upload",
+    "cf:typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
+    "d1:migrate:remote": "wrangler d1 execute studyforge --remote --file=migrations/sqlite/001_init.sql",
+    "d1:seed:remote": "node scripts/seed-remote.mjs"
   },
   "dependencies": {
     "@opennextjs/cloudflare": "^1.21.1",
@@ -41,6 +47,7 @@
     "eslint-config-next": "16.5.3",
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.16",
-    "typescript": "^5"
+    "typescript": "^5",
+    "wrangler": "^4.176.0"
   }
 }

@@ -48,3 +48,11 @@ next-env.d.ts
 studyforge.db
 studyforge.db-wal
 studyforge.db-shm
+
+# OpenNext / Cloudflare build output
+.open-next/
+cloudflare-env.d.ts
+.dev.vars
+
+# Cloudflare credentials (gitignored — scripts/cf.sh sources this)
+.cf.env

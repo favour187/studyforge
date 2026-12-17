@@ -1,0 +1,46 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "studyforge",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": [
+    // Node.js APIs required by Next.js + better-sqlite3-free runtime paths
+    "nodejs_compat",
+    // allow outbound fetch to the Groq/OpenAI APIs
+    "global_fetch_strictly_public"
+  ],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "studyforge"
+    }
+  ],
+  // ---- Cloudflare D1 (the application database) ----
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "studyforge",
+      "database_id": "644838fe-4ba6-4248-ae9c-f487b5f9a2a9"
+    }
+  ],
+  // ---- Cloudflare R2 ----
+  "r2_buckets": [
+    // Next.js incremental cache (OpenNext)
+    {
+      "binding": "NEXT_INC_CACHE_R2_BUCKET",
+      "bucket_name": "studyforge-cache"
+    },
+    // user media: avatars, shared images, exported documents
+    {
+      "binding": "MEDIA",
+      "bucket_name": "studyforge-media"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  },
+}

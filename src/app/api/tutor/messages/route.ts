@@ -210,5 +210,5 @@ export const GET = handler(async () => {
       LIMIT 30`,
     [user.id],
   );
-  return ok({ conversations, status });
+  return ok({ status, conversations });
 });

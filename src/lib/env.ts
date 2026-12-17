@@ -10,7 +10,7 @@ const schema = z.object({
   SESSION_TTL_DAYS: z.coerce.number().int().positive().default(30),
   AI_PROVIDER: z.enum(["groq", "openai", "local"]).default("groq"),
   GROQ_API_KEY: z.string().optional().default(""),
-  GROQ_MODEL: z.string().default("llama-3.3-70b-versatile"),
+  GROQ_MODEL: z.string().default("openai/gpt-oss-120b"),
   OPENAI_API_KEY: z.string().optional().default(""),
   OPENAI_BASE_URL: z.string().default("https://api.openai.com/v1"),
   OPENAI_MODEL: z.string().default("gpt-4o-mini"),
@@ -28,15 +28,66 @@ export type Env = z.infer<typeof schema>;
 
 let cached: Env | null = null;
 
-export function env(): Env {
+/**
+ * Merge Cloudflare Worker bindings/secrets into `process.env`.
+ *
+ * Locally `process.env` is all there is. In Workers the D1/R2 bindings and
+ * encrypted secrets (GROQ_API_KEY …) live on the OpenNext/Cloudflare context;
+ * if they are not merged in, `env().GROQ_API_KEY` reads as "" and the tutor
+ * silently falls back to the offline provider.
+ */
+function cfEnvInto(base: Record<string, unknown>): void {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require("@opennextjs/cloudflare") as unknown as {
+      getCloudflareContext?: () => { env?: Record<string, unknown> };
+    };
+    const ctxEnv = mod.getCloudflareContext?.()?.env;
+    if (!ctxEnv) return;
+    for (const [k, v] of Object.entries(ctxEnv)) {
+      if (v !== undefined && v !== null) base[k] = v;
+    }
+  } catch {
+    /* not running inside Workers — process.env is the whole story */
+  }
+}
+
+/** Prime the cache from an async context (call once at the top of a route). */
+export async function primeEnv(): Promise<Env> {
   if (cached) return cached;
-  const parsed = schema.safeParse(process.env);
+  const base: Record<string, unknown> = { ...process.env };
+  try {
+    const mod = (await import("@opennextjs/cloudflare")) as unknown as {
+      getCloudflareContext?: () => { env?: Record<string, unknown> };
+    };
+    const ctxEnv = mod.getCloudflareContext?.()?.env;
+    if (ctxEnv) {
+      for (const [k, v] of Object.entries(ctxEnv)) {
+        if (v !== undefined && v !== null) base[k] = v;
+      }
+    }
+  } catch {
+    /* local */
+  }
+  return finish(base);
+}
+
+function finish(base: Record<string, unknown>): Env {
+  const parsed = schema.safeParse(base);
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
     throw new Error(`Invalid environment configuration — ${issues}`);
   }
   cached = parsed.data;
   return cached;
+}
+
+/** Synchronous accessor — also picks up Worker secrets via the CF context. */
+export function env(): Env {
+  if (cached) return cached;
+  const base: Record<string, unknown> = { ...process.env };
+  cfEnvInto(base);
+  return finish(base);
 }
 
 export function isProd(): boolean {
