@@ -91,7 +91,9 @@ export const POST = handler(async (req: NextRequest) => {
     }),
   };
 
-  let raw: string;
+  // Models occasionally wrap or annotate the JSON, so parse first and, only if
+  // that fails, ask once more with a hard reminder of the shape.
+  let parsed: TaskDraft[] | null = null;
   try {
     const res = await chat({
       messages: [system, userMsg],
@@ -99,7 +101,22 @@ export const POST = handler(async (req: NextRequest) => {
       maxTokens: 900,
       purpose: "generate",
     });
-    raw = res.content;
+    parsed = parseTaskList(res.content);
+
+    if (!parsed) {
+      const retry = await chat({
+        messages: [
+          system,
+          userMsg,
+          { role: "assistant", content: "I will reply with only a JSON array." },
+          { role: "user", content: "Reply now with ONLY the JSON array. No prose, no markdown fence." },
+        ],
+        temperature: 0,
+        maxTokens: 900,
+        purpose: "generate",
+      });
+      parsed = parseTaskList(retry.content);
+    }
   } catch (err) {
     if (err instanceof AiUnavailableError) {
       throw new HttpError(503, "The coach is offline right now. Try again shortly.", "ai_unavailable");
@@ -107,7 +124,6 @@ export const POST = handler(async (req: NextRequest) => {
     throw err;
   }
 
-  const parsed = parseTaskList(raw);
   if (!parsed || parsed.length === 0) {
     throw new HttpError(502, "The coach returned an unusable plan. Try again.", "bad_plan");
   }
@@ -153,10 +169,27 @@ type TaskDraft = { title: string; subjectName?: string; minutes?: number; kind?:
 
 /** Tolerate prose/fences around the array; reject anything unparseable. */
 function parseTaskList(raw: string): TaskDraft[] | null {
-  const candidates = [raw, raw.replace(/```(?:json)?/gi, "").trim()];
-  const start = raw.indexOf("[");
-  const end = raw.lastIndexOf("]");
-  if (start >= 0 && end > start) candidates.push(raw.slice(start, end + 1));
+  const stripFences = raw.replace(/```(?:json)?/gi, "").trim();
+  const candidates: string[] = [raw, stripFences];
+
+  // Whatever the model wrapped it in, the array is in there somewhere.
+  for (const src of [raw, stripFences]) {
+    const start = src.indexOf("[");
+    const end = src.lastIndexOf("]");
+    if (start >= 0 && end > start) candidates.push(src.slice(start, end + 1));
+  }
+
+  // Also accept {"tasks":[…]} / {"plan":[…]} style envelopes.
+  try {
+    const obj = JSON.parse(stripFences);
+    if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+      for (const v of Object.values(obj as Record<string, unknown>)) {
+        if (Array.isArray(v)) candidates.push(JSON.stringify(v));
+      }
+    }
+  } catch {
+    /* not an object; the array slices above still apply */
+  }
 
   for (const c of candidates) {
     try {

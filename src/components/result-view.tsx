@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { cn, formatDuration, relativeTime } from "@/lib/utils";
-import { Button, Badge, Tabs, Alert, ProgressBar } from "@/components/ui";
+import { Button, Badge, Tabs, Alert, ProgressBar, RichText } from "@/components/ui";
 import { StartAttemptModal } from "@/components/start-attempt";
 import {
   CheckCircle2,
@@ -430,7 +430,7 @@ function ReviewItem({ q, number }: { q: ReviewQ; number: number }) {
             <Badge tone="neutral">{q.subjectName}</Badge>
             {q.topicName ? <Badge tone="secondary">{q.topicName}</Badge> : null}
           </span>
-          <span className="mt-1.5 block text-sm font-medium leading-relaxed">{q.stem}</span>
+          <span className="mt-1.5 block text-sm font-medium leading-relaxed"><RichText text={q.stem} /></span>
         </span>
         <ChevronDown
           className={cn("mt-1 h-4 w-4 shrink-0 text-ink-muted transition-transform", open && "rotate-180")}
@@ -468,7 +468,7 @@ function ReviewItem({ q, number }: { q: ReviewQ; number: number }) {
                   >
                     {o.label}
                   </span>
-                  <span className="flex-1">{o.text}</span>
+                  <span className="flex-1"><RichText text={o.text} /></span>
                   {isCorrectOption ? (
                     <span className="text-[0.6875rem] font-semibold text-success">Correct</span>
                   ) : selected ? (

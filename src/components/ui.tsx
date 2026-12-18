@@ -247,6 +247,53 @@ export function Skeleton({ className, ...props }: React.HTMLAttributes<HTMLDivEl
   return <div className={cn("skeleton", className)} {...props} />;
 }
 
+
+/**
+ * Renders question text that may contain a few trusted inline tags.
+ *
+ * Past-paper sources mark the letter a pronunciation question is about with
+ * `<u>` and set foreign words in `<i>`; React escapes raw HTML, so students
+ * would otherwise see the literal markup. Anything that is not on the
+ * whitelist — including a bare `<` in `x < 360°` — is passed through as
+ * plain text, so maths stems are untouched.
+ */
+const RICH_TAG = /<(u|i|em)>([\s\S]*?)<\/\1>|<br\s*\/?>/gi;
+
+function parseRich(input: string, depth = 0): React.ReactNode[] {
+  const nodes: React.ReactNode[] = [];
+  if (depth > 4) return [input];
+  let last = 0;
+  let key = 0;
+  RICH_TAG.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = RICH_TAG.exec(input)) !== null) {
+    if (m.index > last) nodes.push(<React.Fragment key={key++}>{input.slice(last, m.index)}</React.Fragment>);
+    if (m[1] === undefined) {
+      nodes.push(<br key={key++} />);
+    } else {
+      const inner = parseRich(m[2] ?? "", depth + 1);
+      const tag = m[1].toLowerCase();
+      nodes.push(
+        tag === "u" ? (
+          <u key={key++}>{inner}</u>
+        ) : tag === "i" ? (
+          <i key={key++}>{inner}</i>
+        ) : (
+          <em key={key++}>{inner}</em>
+        ),
+      );
+    }
+    last = m.index + m[0].length;
+  }
+  if (last < input.length) nodes.push(<React.Fragment key={key++}>{input.slice(last)}</React.Fragment>);
+  return nodes;
+}
+
+export function RichText({ text, className }: { text: string; className?: string }) {
+  if (!text) return null;
+  return <span className={className}>{parseRich(text)}</span>;
+}
+
 export function EmptyState({
   icon,
   title,

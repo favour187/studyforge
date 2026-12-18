@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { cn, formatDuration, scoreTone } from "@/lib/utils";
-import { Button, Badge, Alert, Spinner, Modal, ProgressBar } from "@/components/ui";
+import { Button, Badge, Alert, Spinner, Modal, ProgressBar, RichText } from "@/components/ui";
 import {
   ChevronLeft,
   ChevronRight,
@@ -350,7 +350,7 @@ export function CbtSession({ attemptId }: { attemptId: string }) {
               ) : null}
             </div>
 
-            <h2 className="mt-4 text-[1.0625rem] font-medium leading-relaxed">{current.stem}</h2>
+            <h2 className="mt-4 text-[1.0625rem] font-medium leading-relaxed"><RichText text={current.stem} /></h2>
 
             <ul className="mt-5 space-y-2.5" role="radiogroup" aria-label="Answer options">
               {current.options.map((opt) => {
@@ -381,7 +381,7 @@ export function CbtSession({ attemptId }: { attemptId: string }) {
                         {opt.label}
                       </span>
                       <span className={cn("text-sm leading-relaxed", selected ? "text-ink" : "text-ink-muted")}>
-                        {opt.text}
+                        <RichText text={opt.text} />
                       </span>
                       {selected ? (
                         <CheckCircle2 className="ml-auto mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
