@@ -59,3 +59,6 @@ cloudflare-env.d.ts
 
 # local wrangler state (Durable Object simulation, etc.)
 .wrangler/
+
+# media stored by the local (non-R2) upload path
+public/uploads/

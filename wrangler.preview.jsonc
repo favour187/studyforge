@@ -1,0 +1,67 @@
+// Preview deployments.
+//
+// `npm run deploy:preview` builds the app and ships it to a separate worker
+// on the account's workers.dev subdomain, so a change can be exercised on a
+// real Cloudflare runtime before it touches studyforge.xyz. Production is
+// still only changed by `npm run deploy`.
+//
+// It intentionally reuses the production D1 database and R2 buckets — a
+// preview is a build check, not an isolated environment — and carries its own
+// Durable Object so realtime state does not bleed between the two.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "studyforge-preview",
+  "main": "./custom-worker.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "studyforge-preview"
+    }
+  ],
+
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "REALTIME",
+        "class_name": "Realtime"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["Realtime"]
+    }
+  ],
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "studyforge",
+      "database_id": "644838fe-4ba6-4248-ae9c-f487b5f9a2a9"
+    }
+  ],
+
+  "r2_buckets": [
+    {
+      "binding": "NEXT_INC_CACHE_R2_BUCKET",
+      "bucket_name": "studyforge-cache"
+    },
+    {
+      "binding": "MEDIA",
+      "bucket_name": "studyforge-media"
+    }
+  ],
+
+  "observability": {
+    "enabled": true
+  }
+}

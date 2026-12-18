@@ -59,7 +59,7 @@ export const GET = handler(async (req: NextRequest, ctx: { params: Promise<{ slu
 export const POST = handler(async (req: NextRequest, ctx: { params: Promise<{ slug: string }> }) => {
   const user = await getCurrentUser();
   if (!user) throw new HttpError(401, "Sign in required.", "unauthenticated");
-  if (!rateLimit(clientKey(req, "posts"), 10, 60_000)) return rateLimitResponse();
+  if (!(await rateLimit(clientKey(req, "posts"), 10, 60_000))) return rateLimitResponse();
   const { slug } = await ctx.params;
 
   const community = await queryOne<{ id: string }>(`SELECT id FROM communities WHERE slug = ?1 OR CAST(id AS TEXT) = ?1`, [slug]);

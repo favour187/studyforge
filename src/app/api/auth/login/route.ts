@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 export const POST = handler(async (req: NextRequest) => {
   // Brute-force protection: 10 attempts / 5 min per IP
   const key = clientKey(req, "login");
-  if (!rateLimit(key, 10, 5 * 60_000)) {
+  if (!(await rateLimit(key, 10, 5 * 60_000))) {
     return rateLimitResponse(5 * 60_000);
   }
 

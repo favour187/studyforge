@@ -8,7 +8,7 @@ import { query } from "@/lib/db";
 export const runtime = "nodejs";
 
 export const POST = handler(async (req: NextRequest) => {
-  if (!rateLimit(clientKey(req, "attempts"), 30, 60_000)) return rateLimitResponse();
+  if (!(await rateLimit(clientKey(req, "attempts"), 30, 60_000))) return rateLimitResponse();
   const user = await getCurrentUser();
   if (!user) throw new HttpError(401, "Sign in to start a practice session.", "unauthenticated");
 

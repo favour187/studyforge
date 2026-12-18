@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 export const POST = handler(async (req: NextRequest) => {
   const user = await getCurrentUser();
   if (!user) throw new HttpError(401, "Sign in required.", "unauthenticated");
-  if (!rateLimit(clientKey(req, "tasks"), 60, 60_000)) return rateLimitResponse();
+  if (!(await rateLimit(clientKey(req, "tasks"), 60, 60_000))) return rateLimitResponse();
 
   const body = await readJson(req, taskCreateSchema);
 

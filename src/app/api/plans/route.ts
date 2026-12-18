@@ -87,7 +87,7 @@ export const GET = handler(async () => {
 export const POST = handler(async (req: NextRequest) => {
   const user = await getCurrentUser();
   if (!user) throw new HttpError(401, "Sign in required.", "unauthenticated");
-  if (!rateLimit(clientKey(req, "plans"), 5, 60_000)) return rateLimitResponse();
+  if (!(await rateLimit(clientKey(req, "plans"), 5, 60_000))) return rateLimitResponse();
 
   const body = await readJson(req, createSchema);
 

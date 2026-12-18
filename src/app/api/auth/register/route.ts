@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 
 export const POST = handler(async (req: NextRequest) => {
   // Registration is sensitive: 5 attempts / 10 min per IP
-  if (!rateLimit(clientKey(req, "register"), 5, 10 * 60_000)) {
+  if (!(await rateLimit(clientKey(req, "register"), 5, 10 * 60_000))) {
     return rateLimitResponse(10 * 60_000);
   }
 

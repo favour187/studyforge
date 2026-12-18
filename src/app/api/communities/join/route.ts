@@ -11,7 +11,7 @@ const schema = z.object({ communityId: z.string().uuid() });
 export const POST = handler(async (req: NextRequest) => {
   const user = await getCurrentUser();
   if (!user) throw new HttpError(401, "Sign in required.", "unauthenticated");
-  if (!rateLimit(clientKey(req, "community-join"), 30, 60_000)) return rateLimitResponse();
+  if (!(await rateLimit(clientKey(req, "community-join"), 30, 60_000))) return rateLimitResponse();
 
   const { communityId } = await readJson(req, schema);
   const community = await queryOne<{ id: string; owner_id: string | null }>(

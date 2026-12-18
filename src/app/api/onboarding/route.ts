@@ -7,7 +7,7 @@ import { query, queryOne } from "@/lib/db";
 export const runtime = "nodejs";
 
 export const POST = handler(async (req: NextRequest) => {
-  if (!rateLimit(clientKey(req, "onboarding"), 20, 60_000)) return rateLimitResponse();
+  if (!(await rateLimit(clientKey(req, "onboarding"), 20, 60_000))) return rateLimitResponse();
 
   const user = await getCurrentUser();
   if (!user) throw new HttpError(401, "You need to be signed in.", "unauthenticated");

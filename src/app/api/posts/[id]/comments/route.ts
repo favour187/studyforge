@@ -30,7 +30,7 @@ export const GET = handler(async (_req: NextRequest, ctx: { params: Promise<{ id
 export const POST = handler(async (req: NextRequest, ctx: { params: Promise<{ id: string }> }) => {
   const user = await getCurrentUser();
   if (!user) throw new HttpError(401, "Sign in required.", "unauthenticated");
-  if (!rateLimit(clientKey(req, "comments"), 20, 60_000)) return rateLimitResponse();
+  if (!(await rateLimit(clientKey(req, "comments"), 20, 60_000))) return rateLimitResponse();
   const { id } = await ctx.params;
 
   const post = await queryOne<{ id: string; author_id: string | null; community_id: string }>(

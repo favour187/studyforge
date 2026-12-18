@@ -80,7 +80,7 @@ async function loadQuestionContext(
 export const POST = handler(async (req: NextRequest) => {
   const user = await getCurrentUser();
   if (!user) throw new HttpError(401, "Sign in required.", "unauthenticated");
-  if (!rateLimit(clientKey(req, `tutor:${user.id}`), 24, 60_000)) {
+  if (!(await rateLimit(clientKey(req, `tutor:${user.id}`), 24, 60_000))) {
     return rateLimitResponse(60_000);
   }
 

@@ -83,7 +83,11 @@ function prune(now: number) {
   }
 }
 
-export function rateLimit(key: string, limit: number, windowMs: number): boolean {
+/**
+ * Local, per-isolate bucket. Cheap and useful for absorbing a burst inside a
+ * single Worker, but it cannot see other isolates — hence `rateLimit`.
+ */
+function localRateLimit(key: string, limit: number, windowMs: number): boolean {
   const now = Date.now();
   prune(now);
   const bucketKey = `${key}`;
@@ -103,6 +107,42 @@ export function rateLimitResponse(retryAfterMs = 60_000): NextResponse {
     { error: "Too many requests. Please slow down and try again shortly.", code: "rate_limited" },
     { status: 429, headers: { "Retry-After": String(Math.ceil(retryAfterMs / 1000)) } },
   );
+}
+
+/**
+ * Global rate limit.
+ *
+ * Runs the cheap local bucket first, then records the hit in D1 so every
+ * Worker isolate shares one counter. If the table is unreachable we fail open
+ * (availability beats strictness) but still keep the local bucket.
+ */
+export async function rateLimit(key: string, limit: number, windowMs: number): Promise<boolean> {
+  if (!localRateLimit(key, limit, windowMs)) return false;
+
+  const windowStart = Math.floor(Date.now() / windowMs) * windowMs;
+  const bucket = key.includes(":") ? key.slice(0, key.indexOf(":")) : "global";
+  const bucketKey = key.includes(":") ? key.slice(key.indexOf(":") + 1) : key;
+
+  try {
+    const { queryOne } = await import("./db");
+    const row = await queryOne<{ hits: number }>(
+      `INSERT INTO rate_limits (bucket, bucket_key, window_start, hits)
+         VALUES (?1, ?2, ?3, 1)
+       ON CONFLICT (bucket, bucket_key, window_start)
+         DO UPDATE SET hits = hits + 1
+       RETURNING hits`,
+      [bucket, bucketKey, windowStart],
+    );
+    // opportunistic cleanup — roughly one sweep every few thousand requests
+    if (Math.random() < 0.002) {
+      const { execute } = await import("./db");
+      await execute(`DELETE FROM rate_limits WHERE window_start < ?1`, [Date.now() - 24 * 60 * 60_000]);
+    }
+    return (row?.hits ?? 1) <= limit;
+  } catch (err) {
+    console.error("[rateLimit] global counter unavailable:", err);
+    return true;
+  }
 }
 
 /** Extract a stable client identifier for rate limiting. */

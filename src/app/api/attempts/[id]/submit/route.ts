@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 export const POST = handler(async (req: NextRequest, ctx: { params: Promise<{ id: string }> }) => {
   const user = await getCurrentUser();
   if (!user) throw new HttpError(401, "Sign in required.", "unauthenticated");
-  if (!rateLimit(clientKey(req, `submit:${user.id}`), 20, 60_000)) return rateLimitResponse();
+  if (!(await rateLimit(clientKey(req, `submit:${user.id}`), 20, 60_000))) return rateLimitResponse();
 
   const { id } = await ctx.params;
   const result = await submitAttempt(user.id, id);

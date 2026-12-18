@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 export const POST = handler(async (req: NextRequest) => {
   const user = await getCurrentUser();
   if (!user) throw new HttpError(401, "Sign in required.", "unauthenticated");
-  if (!rateLimit(clientKey(req, "rooms:join"), 30, 60_000)) return rateLimitResponse();
+  if (!(await rateLimit(clientKey(req, "rooms:join"), 30, 60_000))) return rateLimitResponse();
 
   const body = await readJson(req, roomJoinSchema);
 
