@@ -48,7 +48,7 @@ export const onboardingSchema = z.object({
   examTrack: z.enum(EXAM_TRACKS),
   /** Examination UUIDs the student is preparing for — one or many. */
   examIds: z.array(z.string().uuid()).min(1).max(8).optional(),
-  academicLevel: z.string().trim().max(60).optional(),
+  academicLevel: z.string().trim().max(60).optional().nullable(),
   subjects: z.array(z.string().uuid()).max(12),
   goals: z.array(z.string().trim().min(1).max(160)).max(5).default([]),
   timezone: z.string().trim().max(60).default("Africa/Lagos"),
@@ -56,7 +56,7 @@ export const onboardingSchema = z.object({
 
 export const profileUpdateSchema = z.object({
   displayName: z.string().trim().min(2).max(60).optional(),
-  bio: z.string().trim().max(400).optional(),
+  bio: z.string().trim().max(400).optional().nullable(),
   academicLevel: z.string().trim().max(60).nullable().optional(),
   examTrack: z.enum(EXAM_TRACKS).nullable().optional(),
   /** One or many examinations — replaces the single-track-only setting. */
@@ -168,7 +168,12 @@ export const tutorMessageSchema = z.object({
   subjectId: z.string().uuid().optional().nullable(),
   /** Optional question the student is asking about (enables step-by-step scaffolding) */
   questionId: z.string().uuid().optional().nullable(),
-  level: z.string().trim().max(60).optional(),
+  level: z.string().trim().max(60).optional().nullable(),
+});
+
+export const coachPlanSchema = z.object({
+  /** Optional focus the student wants the rebuilt plan to honour. */
+  goal: z.string().trim().max(300).optional().nullable(),
 });
 
 export const notificationReadSchema = z.object({

@@ -49,16 +49,20 @@ export type QuestionDto = {
   source?: string | null;
 };
 
-function shuffled<T>(arr: T[], seed: number): T[] {
-  // Deterministic PRNG (mulberry32) so a resumed attempt keeps its order
+/** Deterministic PRNG (mulberry32) so a resumed attempt keeps its order. */
+function mulberry(seed: number): () => number {
   let a = seed >>> 0;
-  const rand = () => {
+  return () => {
     a |= 0;
     a = (a + 0x6d2b79f5) | 0;
     let t = Math.imul(a ^ (a >>> 15), 1 | a);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+function shuffled<T>(arr: T[], seed: number): T[] {
+  const rand = mulberry(seed);
   const out = [...arr];
   for (let i = out.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
@@ -68,6 +72,21 @@ function shuffled<T>(arr: T[], seed: number): T[] {
 }
 
 /** Select the question set for a new attempt. */
+/**
+ * Build a paper.
+ *
+ * Two things matter to a student revising from past questions:
+ *
+ *  1. **Repeated questions first.** A stem that has already come back in more
+ *     than one sitting is the highest-yield thing to meet, so within a year
+ *     the order is `repetition_count` descending.
+ *  2. **Spread across sittings.** The old implementation ordered by
+ *     `created_at`, which meant every paper was the same oldest fifty
+ *     questions. Here the pool is dealt round-robin across exam years so one
+ *     paper covers as many sittings as the count allows.
+ *
+ * The same wording is never dealt twice into one paper.
+ */
 async function pickQuestions(
   examId: string,
   subjectIds: string[],
@@ -80,20 +99,72 @@ async function pickQuestions(
     params.push(JSON.stringify(subjectIds));
     filter = `AND q.subject_id IN (SELECT value FROM json_each(?${params.length}))`;
   }
-  const rows = await query<{ id: string }>(
-    `SELECT q.id
+  const rows = await query<{ id: string; stem: string; year: number | null; repetition_count: number }>(
+    `SELECT q.id, q.stem, q.year, q.repetition_count
        FROM questions q
       WHERE q.exam_id = ?1 AND q.is_active ${filter}
-      ORDER BY q.created_at, q.id`,
+      ORDER BY q.repetition_count DESC, q.year DESC, q.id`,
     params,
   );
   if (rows.length === 0) {
     throw new HttpError(400, "No questions are available for this selection yet.", "no_questions");
   }
-  let ids = rows.map((r) => r.id);
-  if (shuffle) ids = shuffled(ids, Date.now() ^ (Math.random() * 0xffffffff));
-  return ids.slice(0, Math.min(count, ids.length));
+
+  const seed = Date.now() ^ (Math.random() * 0xffffffff);
+
+  // Bucket by sitting year, highest-yield questions first inside each bucket.
+  const byYear = new Map<number, typeof rows>();
+  for (const r of rows) {
+    const y = r.year ?? 0;
+    const bucket = byYear.get(y);
+    if (bucket) bucket.push(r);
+    else byYear.set(y, [r]);
+  }
+  // Deterministic shuffle: a resumed attempt keeps the same sitting order.
+  const years = shuffle ? shuffled([...byYear.keys()], seed) : [...byYear.keys()];
+
+  const picked: string[] = [];
+  const seenStems = new Set<string>();
+  const cursor = new Map<number, number>();
+  let progressed = true;
+
+  // Round-robin: one question per year per pass, so the paper spans sittings
+  // instead of draining a single year.
+  while (picked.length < count && progressed) {
+    progressed = false;
+    for (const y of years) {
+      if (picked.length >= count) break;
+      const bucket = byYear.get(y)!;
+      let idx = cursor.get(y) ?? 0;
+      while (idx < bucket.length) {
+        const r = bucket[idx++];
+        const key = r.stem.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 90);
+        if (seenStems.has(key)) continue;
+        seenStems.add(key);
+        picked.push(r.id);
+        progressed = true;
+        break;
+      }
+      cursor.set(y, idx);
+    }
+  }
+
+  // Fallback: if strict year round-robin ran dry (heavy single-year pools),
+  // top up from whatever is left rather than returning a short paper.
+  if (picked.length < count) {
+    for (const r of rows) {
+      if (picked.length >= count) break;
+      const key = r.stem.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 90);
+      if (seenStems.has(key)) continue;
+      seenStems.add(key);
+      picked.push(r.id);
+    }
+  }
+
+  return picked;
 }
+
+
 
 export async function startAttempt(
   userId: string,

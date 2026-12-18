@@ -5,6 +5,7 @@ import { query } from "@/lib/db";
 import { getOverview, getRecommendations, getTodayTasks, getSubjectStats } from "@/lib/analytics";
 import { Badge, ButtonLink, ProgressBar, EmptyState, Stat, Card, CardBody, CardHeader } from "@/components/ui";
 import { relativeTime, cn } from "@/lib/utils";
+import { AiCoach } from "@/components/ai-coach";
 import {
   Flame,
   Target,
@@ -143,6 +144,8 @@ export default async function DashboardPage() {
           tone="neutral"
         />
       </div>
+
+      <AiCoach />
 
       <div className="mt-6 grid gap-5 lg:grid-cols-[1.6fr_1fr]">
         <div className="space-y-5">
