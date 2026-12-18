@@ -56,3 +56,6 @@ cloudflare-env.d.ts
 
 # Cloudflare credentials (gitignored — scripts/cf.sh sources this)
 .cf.env
+
+# local wrangler state (Durable Object simulation, etc.)
+.wrangler/

@@ -14,6 +14,23 @@ export const POST = handler(async (req: NextRequest) => {
 
   const body = await readJson(req, onboardingSchema);
 
+  // Exams must exist — a student can prepare for several at once
+  let examIds: string[] = [];
+  let examTrack = body.examTrack;
+  if (body.examIds && body.examIds.length > 0) {
+    const rows = await query<{ id: string; board: string }>(
+      `SELECT id, board FROM examinations WHERE id IN (SELECT value FROM json_each(?1))`,
+      [JSON.stringify(body.examIds)],
+    );
+    if (rows.length !== body.examIds.length) {
+      throw new HttpError(400, "One or more selected exams are invalid.", "bad_exams");
+    }
+    // Preserve the order the student picked them in; the first one is primary
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    examIds = body.examIds.filter((id) => byId.has(id));
+    examTrack = (byId.get(examIds[0])?.board ?? body.examTrack) as typeof body.examTrack;
+  }
+
   // Subjects must exist (and belong to the chosen exam when provided)
   if (body.subjects.length > 0) {
     const rows = await query<{ id: string }>(
@@ -29,17 +46,19 @@ export const POST = handler(async (req: NextRequest) => {
     `UPDATE profiles
         SET display_name   = COALESCE(NULLIF(?2, ''), display_name),
             exam_track     = ?3,
-            academic_level = COALESCE(NULLIF(?4, ''), academic_level),
-            subjects       = ?5,
-            goals          = ?6,
-            timezone       = COALESCE(NULLIF(?7, ''), timezone),
+            exam_ids       = ?4,
+            academic_level = COALESCE(NULLIF(?5, ''), academic_level),
+            subjects       = ?6,
+            goals          = ?7,
+            timezone       = COALESCE(NULLIF(?8, ''), timezone),
             onboarded      = true,
             updated_at     = datetime('now')
       WHERE user_id = ?1`,
     [
       user.id,
       body.displayName ?? "",
-      body.examTrack,
+      examTrack,
+      JSON.stringify(examIds),
       body.academicLevel ?? "",
       JSON.stringify(body.subjects),
       JSON.stringify(body.goals),

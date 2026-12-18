@@ -11,6 +11,8 @@ const updateSchema = z.object({
   bio: z.string().max(400).nullable().optional(),
   avatarUrl: z.string().url().max(500).nullable().optional(),
   examTrack: z.string().max(40).nullable().optional(),
+  /** One or many examinations the student is preparing for. */
+  examIds: z.array(z.string().uuid()).min(1).max(8).optional(),
   academicLevel: z.string().max(40).nullable().optional(),
   goals: z.array(z.string().max(120)).max(10).optional(),
 });
@@ -24,6 +26,7 @@ export const GET = handler(async () => {
     avatar_url: string | null;
     bio: string | null;
     exam_track: string | null;
+    exam_ids: string[];
     academic_level: string | null;
     goals: string[];
     streak_days: number;
@@ -31,11 +34,24 @@ export const GET = handler(async () => {
     timezone: string;
     created_at: Date;
   }>(
-    `SELECT display_name, avatar_url, bio, exam_track, academic_level, goals,
-            streak_days, locale, timezone, created_at
+    `SELECT display_name, avatar_url, bio, exam_track, exam_ids, academic_level,
+            goals, streak_days, locale, timezone, created_at
        FROM profiles WHERE user_id = ?1`,
     [user.id],
   );
+
+  // Resolve the selected examinations so the UI can render real badges
+  const examIds: string[] = Array.isArray(profile?.exam_ids) ? profile!.exam_ids : [];
+  const exams =
+    examIds.length > 0
+      ? await query<{ id: string; slug: string; name: string; board: string; colour: string }>(
+          `SELECT id, slug, name, board, colour FROM examinations
+            WHERE id IN (SELECT value FROM json_each(?1))`,
+          [JSON.stringify(examIds)],
+        )
+      : [];
+  const examOrder = new Map(examIds.map((id, i) => [id, i]));
+  exams.sort((a, b) => (examOrder.get(a.id) ?? 0) - (examOrder.get(b.id) ?? 0));
 
   const stats = await queryOne<{
     attempts: number;
@@ -70,6 +86,8 @@ export const GET = handler(async () => {
           avatarUrl: profile.avatar_url,
           bio: profile.bio,
           examTrack: profile.exam_track,
+          examIds: exams.map((e) => e.id),
+          exams: exams.map((e) => ({ id: e.id, slug: e.slug, name: e.name, board: e.board, colour: e.colour })),
           academicLevel: profile.academic_level,
           goals: profile.goals ?? [],
           streakDays: profile.streak_days,
@@ -98,12 +116,28 @@ export const PUT = handler(async (req: NextRequest) => {
 
   const body = await readJson(req, updateSchema);
 
+  // When the exam list changes, keep the primary track in sync with it
+  let examTrack = body.examTrack ?? null;
+  if (body.examIds && body.examIds.length > 0) {
+    const rows = await query<{ id: string; board: string }>(
+      `SELECT id, board FROM examinations WHERE id IN (SELECT value FROM json_each(?1))`,
+      [JSON.stringify(body.examIds)],
+    );
+    if (rows.length !== body.examIds.length) {
+      throw new HttpError(400, "One or more selected exams are invalid.", "bad_exams");
+    }
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const ordered = body.examIds.filter((id) => byId.has(id));
+    examTrack = byId.get(ordered[0])?.board ?? examTrack;
+  }
+
   const updated = await queryOne(
     `UPDATE profiles SET
         display_name   = COALESCE(?2, display_name),
         bio            = CASE WHEN ?3 THEN ?4 ELSE bio END,
         avatar_url     = CASE WHEN ?5 THEN ?6 ELSE avatar_url END,
         exam_track     = COALESCE(?7, exam_track),
+        exam_ids       = COALESCE(?10, exam_ids),
         academic_level = COALESCE(?8, academic_level),
         goals          = COALESCE(?9, goals),
         updated_at     = datetime('now')
@@ -116,9 +150,10 @@ export const PUT = handler(async (req: NextRequest) => {
       body.bio ?? null,
       body.avatarUrl !== undefined,
       body.avatarUrl ?? null,
-      body.examTrack ?? null,
+      examTrack,
       body.academicLevel ?? null,
       body.goals ? JSON.stringify(body.goals) : null,
+      body.examIds ? JSON.stringify(body.examIds) : null,
     ],
   );
   if (!updated) throw new HttpError(404, "Profile not found.", "not_found");

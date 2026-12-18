@@ -42,6 +42,8 @@ type ProfileData = {
     avatarUrl: string | null;
     bio: string | null;
     examTrack: string | null;
+    examIds?: string[];
+    exams?: { id: string; slug: string; name: string; board: string; colour: string }[];
     academicLevel: string | null;
     goals: string[];
     streakDays: number;
@@ -76,6 +78,8 @@ export function ProfileClient() {
   const [bio, setBio] = React.useState("");
   const [avatarUrl, setAvatarUrl] = React.useState("");
   const [examTrack, setExamTrack] = React.useState("");
+  const [examIds, setExamIds] = React.useState<string[]>([]);
+  const [allExams, setAllExams] = React.useState<{ id: string; name: string; board: string; colour: string }[]>([]);
   const [academicLevel, setAcademicLevel] = React.useState("");
   const [goals, setGoals] = React.useState<string[]>([]);
   const [goalDraft, setGoalDraft] = React.useState("");
@@ -92,7 +96,12 @@ export function ProfileClient() {
         setBio(p?.bio ?? "");
         setAvatarUrl(p?.avatarUrl ?? "");
         setExamTrack(p?.examTrack ?? "");
+        setExamIds(p?.examIds ?? []);
         setAcademicLevel(p?.academicLevel ?? "");
+        fetch("/api/exams")
+          .then((r) => r.json())
+          .then((d) => setAllExams(d.exams ?? []))
+          .catch(() => {});
         setGoals(p?.goals ?? []);
       } catch (e) {
         setError(e instanceof Error ? e.message : "Could not load your profile.");
@@ -115,6 +124,7 @@ export function ProfileClient() {
           bio: bio || null,
           avatarUrl: avatarUrl || null,
           examTrack: examTrack || null,
+          ...(examIds.length > 0 ? { examIds } : {}),
           academicLevel: academicLevel || null,
           goals,
         }),
@@ -184,7 +194,16 @@ export function ProfileClient() {
                 <Trophy className="h-3 w-3" aria-hidden />
                 {level}
               </Badge>
-              {data.profile?.examTrack ? <Badge tone="accent">{data.profile.examTrack}</Badge> : null}
+              {(data.profile?.exams?.length
+                ? data.profile.exams.map((e) => e.name)
+                : data.profile?.examTrack
+                  ? [data.profile.examTrack]
+                  : []
+              ).map((name) => (
+                <Badge key={name} tone="accent">
+                  {name}
+                </Badge>
+              ))}
             </div>
             <p className="mt-0.5 text-xs text-ink-muted">
               {data.email} · joined{" "}
@@ -243,19 +262,50 @@ export function ProfileClient() {
             />
           </Field>
 
+          <Field
+            label="Exams you're preparing for"
+            hint="Pick one or several — your practice sets draw from all of them"
+          >
+            {allExams.length === 0 ? (
+              <p className="text-sm text-ink-muted">Loading examinations…</p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {allExams.map((e) => {
+                  const active = examIds.includes(e.id);
+                  return (
+                    <button
+                      key={e.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() =>
+                        setExamIds((prev) =>
+                          prev.includes(e.id) ? prev.filter((x) => x !== e.id) : [...prev, e.id],
+                        )
+                      }
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-medium transition-all",
+                        active
+                          ? "border-primary bg-primary text-white"
+                          : "border-line-strong bg-surface text-ink-muted hover:text-ink",
+                      )}
+                    >
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ background: active ? "#fff" : e.colour }}
+                        aria-hidden
+                      />
+                      {e.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <p className="mt-2 text-xs text-ink-muted">
+              {examIds.length} selected{examIds.length === 0 ? " · choose at least one to keep your track in sync" : ""}
+            </p>
+          </Field>
+
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Exam track" htmlFor="pf-exam">
-              <Select id="pf-exam" value={examTrack} onChange={(e) => setExamTrack(e.target.value)}>
-                <option value="">Not set</option>
-                <option value="JAMB">JAMB / UTME</option>
-                <option value="WAEC">WAEC</option>
-                <option value="NECO">NECO</option>
-                <option value="NABTEB">NABTEB</option>
-                <option value="IJMB">IJMB</option>
-                <option value="JUPEB">JUPEB</option>
-                <option value="POST_UTME">Post-UTME</option>
-              </Select>
-            </Field>
             <Field label="Academic level" htmlFor="pf-level">
               <Select id="pf-level" value={academicLevel} onChange={(e) => setAcademicLevel(e.target.value)}>
                 <option value="">Not set</option>

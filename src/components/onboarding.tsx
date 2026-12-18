@@ -28,10 +28,10 @@ export function OnboardingFlow({ displayName }: { displayName: string }) {
   const [error, setError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
 
-  const [track, setTrack] = React.useState<string | null>(null);
+  const [tracks, setTracks] = React.useState<string[]>([]);
   const [level, setLevel] = React.useState<string | null>(null);
   const [exams, setExams] = React.useState<Exam[]>([]);
-  const [examId, setExamId] = React.useState<string | null>(null);
+  const [examIds, setExamIds] = React.useState<string[]>([]);
   const [subjects, setSubjects] = React.useState<Subject[]>([]);
   const [selectedSubjects, setSelectedSubjects] = React.useState<string[]>([]);
   const [goals, setGoals] = React.useState<string[]>([]);
@@ -39,48 +39,72 @@ export function OnboardingFlow({ displayName }: { displayName: string }) {
 
   const totalSteps = 4;
 
-  // Load exams when the track is chosen
+  // Load exams for every track the student picked (they can pick several)
   React.useEffect(() => {
-    if (!track) return;
+    if (tracks.length === 0) {
+      setExams([]);
+      setExamIds([]);
+      return;
+    }
     let cancelled = false;
-    setExams([]);
-    setExamId(null);
     fetch("/api/exams")
       .then((r) => r.json())
       .then((d) => {
         if (cancelled) return;
+        const wanted = new Set(tracks);
         const list: Exam[] = (d.exams ?? []).filter(
-          (e: Exam) => e.board.toUpperCase() === track || (track === "OTHER" && e.board === "OTHER"),
+          (e: Exam) => wanted.has(e.board.toUpperCase()) || (wanted.has("OTHER") && e.board === "OTHER"),
         );
         const fallback = list.length ? list : (d.exams ?? []);
         setExams(fallback);
-        if (fallback.length === 1) setExamId(fallback[0].id);
+        // drop selections that are no longer on screen, keep the rest
+        setExamIds((prev) => prev.filter((id) => fallback.some((e: Exam) => e.id === id)));
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [track]);
+  }, [tracks]);
 
+  // Subjects are the union of every selected exam (a student preparing for
+  // JAMB + Post-UTME sees both question banks)
   React.useEffect(() => {
-    if (!examId) return;
+    if (examIds.length === 0) {
+      setSubjects([]);
+      setSelectedSubjects([]);
+      return;
+    }
     let cancelled = false;
     setSubjects([]);
     setSelectedSubjects([]);
-    fetch(`/api/exams?slug=`)
-      .then(() => fetch(`/api/subjects?examId=${examId}`))
-      .then((r) => r.json())
-      .then((d) => {
-        if (!cancelled) {
-          setSubjects(d.subjects ?? []);
-          setSelectedSubjects((d.subjects ?? []).filter((s: Subject) => s.is_compulsory).map((s: Subject) => s.id));
-        }
+    Promise.all(
+      examIds.map((id) =>
+        fetch(`/api/subjects?examId=${id}`)
+          .then((r) => r.json())
+          .catch(() => ({ subjects: [] as Subject[] })),
+      ),
+    )
+      .then((results) => {
+        if (cancelled) return;
+        const map = new Map<string, Subject>();
+        for (const d of results) for (const s of (d.subjects ?? []) as Subject[]) map.set(s.id, s);
+        const list = [...map.values()];
+        setSubjects(list);
+        setSelectedSubjects(list.filter((s) => s.is_compulsory).map((s) => s.id));
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [examId]);
+  }, [examIds]);
+
+  function toggleTrack(id: string) {
+    setTracks((prev) => (prev.includes(id) ? prev.filter((t) => t !== id) : [...prev, id]));
+  }
+
+  function toggleExam(id: string) {
+    setExamIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
 
   function toggleSubject(id: string) {
     setSelectedSubjects((prev) =>
@@ -103,11 +127,11 @@ export function OnboardingFlow({ displayName }: { displayName: string }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          examTrack: track ?? "OTHER",
+          examTrack: tracks[0] ?? "OTHER",
+          examIds,
           academicLevel: level,
           subjects: selectedSubjects,
           goals,
-          examId,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -125,8 +149,8 @@ export function OnboardingFlow({ displayName }: { displayName: string }) {
   }
 
   const canNext =
-    (step === 0 && Boolean(track)) ||
-    (step === 1 && Boolean(examId)) ||
+    (step === 0 && tracks.length > 0) ||
+    (step === 1 && examIds.length > 0) ||
     (step === 2 && selectedSubjects.length > 0) ||
     step === 3;
 
@@ -139,12 +163,17 @@ export function OnboardingFlow({ displayName }: { displayName: string }) {
               Step {step + 1} of {totalSteps}
             </p>
             <h1 className="mt-1.5 text-2xl font-semibold">
-              {["What are you preparing for?", "Choose your exam version", "Your subjects", "Goals & level"][step]}
+              {[
+                "What are you preparing for?",
+                "Choose your exams",
+                "Your subjects",
+                "Goals & level",
+              ][step]}
             </h1>
             <p className="mt-1.5 text-sm text-ink-muted">
               {[
-                `Welcome${displayName ? `, ${displayName.split(" ")[0]}` : ""}. This shapes your dashboard and practice sets.`,
-                "We'll build your question bank around this.",
+                `Welcome${displayName ? `, ${displayName.split(" ")[0]}` : ""}. Pick as many as you like — this shapes your dashboard and practice sets.`,
+                "Preparing for more than one? Select every exam you're sitting.",
                 "Pick at least one — you can change these later.",
                 "Optional, but it sharpens your recommendations.",
               ][step]}
@@ -164,12 +193,12 @@ export function OnboardingFlow({ displayName }: { displayName: string }) {
       {step === 0 && (
         <div className="grid gap-2.5 sm:grid-cols-2">
           {TRACKS.map((t) => {
-            const active = track === t.id;
+            const active = tracks.includes(t.id);
             return (
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setTrack(t.id)}
+                onClick={() => toggleTrack(t.id)}
                 aria-pressed={active}
                 className={cn(
                   "flex items-center justify-between rounded-card border px-4 py-3.5 text-left transition-all",
@@ -207,12 +236,12 @@ export function OnboardingFlow({ displayName }: { displayName: string }) {
           ) : (
             <div className="grid gap-2.5 sm:grid-cols-2">
               {exams.map((e) => {
-                const active = examId === e.id;
+                const active = examIds.includes(e.id);
                 return (
                   <button
                     key={e.id}
                     type="button"
-                    onClick={() => setExamId(e.id)}
+                    onClick={() => toggleExam(e.id)}
                     aria-pressed={active}
                     className={cn(
                       "rounded-card border px-4 py-3.5 text-left transition-all",

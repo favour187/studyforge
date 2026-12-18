@@ -26,14 +26,30 @@ let lastUrl = "";
 const messageListeners = new Set<MessageListener>();
 const statusListeners = new Set<StatusListener>();
 
+/**
+ * Where to open the socket.
+ *
+ *  - Explicit override always wins (local experiments).
+ *  - On the deployed site the socket is served by the same worker at `/ws`,
+ *    so we must stay on this origin — `studyforge.xyz` has no port 3001.
+ *  - Locally the Node `ws` server runs beside `next dev` on its own port.
+ */
 function wsUrl(): string {
   const configured = process.env.NEXT_PUBLIC_REALTIME_URL;
   if (configured) return configured;
   if (typeof window === "undefined") return "";
-  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  // Default: same host, realtime port (local/Node deployment)
-  const port = process.env.NEXT_PUBLIC_REALTIME_PORT || "3001";
-  return `${proto}//${window.location.hostname}:${port}/ws`;
+  const { protocol, hostname, port } = window.location;
+  const proto = protocol === "https:" ? "wss:" : "ws:";
+
+  const bare = port === "" || port === "443" || port === "80";
+  const deployed =
+    hostname === "studyforge.xyz" ||
+    hostname === "www.studyforge.xyz" ||
+    hostname.endsWith(".workers.dev");
+  if (bare || deployed) return `${proto}//${hostname}/ws`;
+
+  const rtPort = process.env.NEXT_PUBLIC_REALTIME_PORT || "3001";
+  return `${proto}//${hostname}:${rtPort}/ws`;
 }
 
 function setStatus(next: RealtimeStatus) {

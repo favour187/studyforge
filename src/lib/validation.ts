@@ -46,6 +46,8 @@ export const loginSchema = z.object({
 export const onboardingSchema = z.object({
   displayName: z.string().trim().min(2).max(60).optional(),
   examTrack: z.enum(EXAM_TRACKS),
+  /** Examination UUIDs the student is preparing for — one or many. */
+  examIds: z.array(z.string().uuid()).min(1).max(8).optional(),
   academicLevel: z.string().trim().max(60).optional(),
   subjects: z.array(z.string().uuid()).max(12),
   goals: z.array(z.string().trim().min(1).max(160)).max(5).default([]),
@@ -57,6 +59,8 @@ export const profileUpdateSchema = z.object({
   bio: z.string().trim().max(400).optional(),
   academicLevel: z.string().trim().max(60).nullable().optional(),
   examTrack: z.enum(EXAM_TRACKS).nullable().optional(),
+  /** One or many examinations — replaces the single-track-only setting. */
+  examIds: z.array(z.string().uuid()).min(1).max(8).optional(),
   goals: z.array(z.string().trim().min(1).max(160)).max(5).optional(),
   timezone: z.string().trim().max(60).optional(),
   avatarUrl: z.string().url().max(500).nullable().optional(),

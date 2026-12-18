@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "studyforge",
-  "main": ".open-next/worker.js",
+  "main": "./custom-worker.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": [
     // Node.js APIs required by Next.js + better-sqlite3-free runtime paths
@@ -20,6 +20,20 @@
     }
   ],
   // ---- Cloudflare D1 (the application database) ----
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "REALTIME",
+        "class_name": "Realtime"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["Realtime"]
+    }
+  ],
   "d1_databases": [
     {
       "binding": "DB",

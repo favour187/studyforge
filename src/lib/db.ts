@@ -21,6 +21,8 @@ const JSON_COLUMNS = new Set([
   "settings",
   "payload",
   "data",
+  "exam_ids",
+  "subject_ids",
 ]);
 
 /* ------------------------------------------------------------------ driver */
@@ -176,7 +178,18 @@ interface D1Database {
  * throws during local `next dev`, which is exactly how we fall back to the
  * file-backed better-sqlite3 driver.
  */
+/**
+ * A Durable Object (and any other Worker entrypoint) does not run inside an
+ * OpenNext request scope, so `getCloudflareContext()` is unavailable there.
+ * Binding the env explicitly lets that entrypoint hand us its own `DB`.
+ */
+let boundD1: D1Database | null = null;
+export function bindRuntimeEnv(env: { DB?: D1Database } | undefined | null): void {
+  boundD1 = env?.DB ?? null;
+}
+
 async function getD1(): Promise<D1Database | null> {
+  if (boundD1) return boundD1;
   try {
     const mod = (await import("@opennextjs/cloudflare")) as {
       getCloudflareContext?: () => { env?: { DB?: D1Database } };
