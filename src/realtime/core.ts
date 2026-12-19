@@ -13,7 +13,66 @@
  */
 import { query, queryOne, withTransaction } from "@/lib/db";
 import { getUserByToken } from "@/lib/auth";
-import { loadNeonRoomExtras } from "@/lib/failover";
+import {
+  loadNeonRoomExtras,
+  neonMembership,
+  neonRoomById,
+  neonDisplayName,
+  failoverWindowActive,
+} from "@/lib/failover";
+
+/* --------------------------------------------- cross-store row lookups */
+
+/**
+ * Membership/permission checks run on every chat message and stroke. A
+ * participant who joined during a D1 quota outage lives only in the Neon
+ * mirror, so every D1 miss falls back there — through one helper, so the
+ * blast radius of "which store holds the row" stays in one place.
+ */
+async function participantRow(
+  roomId: string,
+  userId: string,
+): Promise<{ role: Participant["role"]; status: string; write_access: Participant["writeAccess"] } | null> {
+  const d1 = await queryOne<{ role: Participant["role"]; status: string; write_access: Participant["writeAccess"] }>(
+    `SELECT role, status, write_access FROM room_participants WHERE room_id = ?1 AND user_id = ?2`,
+    [roomId, userId],
+  );
+  if (d1) return d1;
+  if (await failoverWindowActive()) {
+    return (await neonMembership(roomId, userId)) as unknown as {
+      role: Participant["role"];
+      status: string;
+      write_access: Participant["writeAccess"];
+    } | null;
+  }
+  return null;
+}
+
+/** Room row from D1, falling back to the mirror for outage-created rooms. */
+async function roomRow(roomId: string): Promise<{
+  id: string;
+  name: string;
+  owner_id: string;
+  archived_at: Date | null;
+  visibility: string;
+  focused_question_id: string | null;
+} | null> {
+  const d1 = await queryOne<{
+    id: string;
+    name: string;
+    owner_id: string;
+    archived_at: Date | null;
+    visibility: string;
+    focused_question_id: string | null;
+  }>(`SELECT id, name, owner_id, archived_at, visibility, focused_question_id FROM study_rooms WHERE id = ?1`, [
+    roomId,
+  ]);
+  if (d1) return d1;
+  if (await failoverWindowActive()) {
+    return (await neonRoomById(roomId)) as unknown as Awaited<ReturnType<typeof roomRow>>;
+  }
+  return null;
+}
 import type {
   ClientMessage,
   Participant,
@@ -58,23 +117,11 @@ export async function authenticate(token: string | undefined | null) {
 /* ---------------------------------------------------------------- room state */
 
 export async function loadRoomState(roomId: string, userId: string): Promise<RoomState | null> {
-  const room = await queryOne<{
-    id: string;
-    name: string;
-    owner_id: string;
-    archived_at: Date | null;
-    visibility: string;
-    focused_question_id: string | null;
-  }>(`SELECT id, name, owner_id, archived_at, visibility, focused_question_id FROM study_rooms WHERE id = ?1`, [
-    roomId,
-  ]);
+  const room = await roomRow(roomId);
   if (!room) return null;
 
   // Access: owner, active participant, or a public room anyone can peek into
-  const membership = await queryOne<{ role: Participant["role"]; status: string }>(
-    `SELECT role, status FROM room_participants WHERE room_id = ?1 AND user_id = ?2`,
-    [roomId, userId],
-  );
+  const membership = await participantRow(roomId, userId);
   const isMember = membership?.status === "active";
   if (!isMember && room.visibility !== "public" && room.owner_id !== userId) {
     return null;
@@ -290,13 +337,10 @@ async function refreshPresence(roomId: string, transport: Transport) {
 
 /** True when this user may draw right now (owner/moderator, or granted access). */
 export async function canUserWrite(roomId: string, userId: string): Promise<boolean> {
-  const room = await queryOne<{ owner_id: string }>(`SELECT owner_id FROM study_rooms WHERE id = ?1`, [roomId]);
+  const room = await roomRow(roomId);
   if (!room) return false;
   if (room.owner_id === userId) return true;
-  const p = await queryOne<{ role: Participant["role"]; status: string; write_access: Participant["writeAccess"] }>(
-    `SELECT role, status, write_access FROM room_participants WHERE room_id = ?1 AND user_id = ?2`,
-    [roomId, userId],
-  );
+  const p = await participantRow(roomId, userId);
   if (!p || p.status !== "active") return false;
   return p.role !== "participant" || p.write_access === "granted";
 }
@@ -367,15 +411,13 @@ export async function handleMessage(
         conn.send({ t: "error", code: "bad_message", message: "Message is empty or too long." });
         return;
       }
-      const access = await queryOne<{ id: string }>(
-        `SELECT r.id FROM study_rooms r
-          WHERE r.id = ?1 AND r.archived_at IS NULL
-            AND (r.visibility = 'public'
-                 OR EXISTS (SELECT 1 FROM room_participants p
-                            WHERE p.room_id = r.id AND p.user_id = ?2 AND p.status = 'active'))`,
-        [raw.room, conn.userId],
-      );
-      if (!access) {
+      // Membership check via the shared cross-store lookup: a joiner from
+      // during an outage has their participant row in the Neon mirror.
+      const room = await roomRow(raw.room);
+      const me = room ? await participantRow(raw.room, conn.userId) : null;
+      const allowed =
+        !!room && !room.archived_at && (room.visibility === "public" || (me && me.status === "active"));
+      if (!allowed) {
         conn.send({ t: "error", code: "forbidden", message: "You are not a member of this room." });
         return;
       }
@@ -461,20 +503,11 @@ export async function handleMessage(
     }
 
     case "focus": {
-      const access = await queryOne<{ id: string; owner_id: string; role: string | null }>(
-        `SELECT r.id, r.owner_id, p.role
-           FROM study_rooms r
-           LEFT JOIN room_participants p ON p.room_id = r.id AND p.user_id = ?2 AND p.status = 'active'
-          WHERE r.id = ?1`,
-        [raw.room, conn.userId],
-      );
-      if (!access) {
-        conn.send({ t: "error", code: "forbidden", message: "You cannot change this room." });
-        return;
-      }
-      const isPrivileged =
-        access.owner_id === conn.userId || access.role === "owner" || access.role === "moderator";
-      if (!isPrivileged) {
+      const room = await roomRow(raw.room);
+      const me = room ? await participantRow(raw.room, conn.userId) : null;
+      const allowed =
+        !!room && (room.owner_id === conn.userId || me?.role === "owner" || me?.role === "moderator");
+      if (!allowed) {
         conn.send({ t: "error", code: "forbidden", message: "Only hosts can set the focus question." });
         return;
       }
@@ -530,10 +563,7 @@ export async function handleMessage(
     /* ---------------------------------------------------- whiteboard access */
 
     case "ask_write": {
-      const me = await queryOne<{ role: Participant["role"]; status: string; write_access: Participant["writeAccess"] }>(
-        `SELECT role, status, write_access FROM room_participants WHERE room_id = ?1 AND user_id = ?2`,
-        [raw.room, conn.userId],
-      );
+      const me = await participantRow(raw.room, conn.userId);
       if (!me || me.status !== "active") {
         conn.send({ t: "error", code: "forbidden", message: "Join the room before asking to draw." });
         return;
@@ -585,15 +615,9 @@ export async function handleMessage(
         return;
       }
 
-      const access = await queryOne<{ owner_id: string; role: Participant["role"] | null }>(
-        `SELECT r.owner_id, p.role
-           FROM study_rooms r
-           LEFT JOIN room_participants p ON p.room_id = r.id AND p.user_id = ?2 AND p.status = 'active'
-          WHERE r.id = ?1`,
-        [raw.room, conn.userId],
-      );
-      const isPrivileged =
-        access && (access.owner_id === conn.userId || access.role === "owner" || access.role === "moderator");
+      const room = await roomRow(raw.room);
+      const me = room ? await participantRow(raw.room, conn.userId) : null;
+      const isPrivileged = !!room && (room.owner_id === conn.userId || me?.role === "owner" || me?.role === "moderator");
       if (!isPrivileged) {
         conn.send({ t: "error", code: "forbidden", message: "Only the host can allow people to draw." });
         return;
@@ -603,15 +627,18 @@ export async function handleMessage(
         return;
       }
 
-      const targetRow = await queryOne<{ user_id: string; display_name: string | null; write_access: string }>(
-        `SELECT p.user_id, pr.display_name, p.write_access
-           FROM room_participants p LEFT JOIN profiles pr ON pr.user_id = p.user_id
-          WHERE p.room_id = ?1 AND p.user_id = ?2 AND p.status = 'active'`,
-        [raw.room, target],
-      );
-      if (!targetRow) {
+      const targetP = await participantRow(raw.room, target);
+      if (!targetP || targetP.status !== "active") {
         conn.send({ t: "error", code: "not_found", message: "That person is not in this room." });
         return;
+      }
+      let targetName: string | null = null;
+      {
+        const prof = await queryOne<{ display_name: string | null }>(
+          `SELECT display_name FROM profiles WHERE user_id = ?1`,
+          [target],
+        );
+        targetName = prof?.display_name ?? (await neonDisplayName(target));
       }
 
       await query(
@@ -621,7 +648,7 @@ export async function handleMessage(
         [raw.room, target, raw.access],
       );
 
-      const name = targetRow.display_name ?? "A member";
+      const name = targetName ?? "A member";
       await query(`INSERT INTO room_messages (room_id, user_id, kind, body) VALUES (?1,?2,'system',?3)`, [
         raw.room,
         conn.userId,

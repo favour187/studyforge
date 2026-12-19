@@ -66,20 +66,70 @@ function markQuotaFailure(): void {
   // live only in Neon until syncback lands. Keep coalescing lookups for a
   // generous window so nobody is logged out or invisible in that gap.
   missRetryUntil = Date.now() + 26 * 3600_000;
+  windowCacheUntil = missRetryUntil;
+  // Publish the window so OTHER isolates (the Durable Object, other Worker
+  // instances) know an outage is on without having to fail a write first.
+  void persistOutageFlag();
+}
+
+/* ------------------------------------------------- shared window state */
+
+// The failover window is isolate state, but a DO or another Worker instance
+// must learn about an outage without failing a write of its own. The flag
+// lives in Neon (`failover_meta.outage_until`) and is probed at most once a
+// minute per isolate — one cheap query, cached in memory.
+let windowCacheUntil = 0;
+let windowCacheCheckedAt = 0;
+let windowCacheActive = false;
+
+async function persistOutageFlag(): Promise<void> {
+  try {
+    await neonQuery(
+      `INSERT INTO failover_meta (key, value, updated_at) VALUES ('outage_until', $1, now())
+         ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = now()`,
+      [String(windowCacheUntil)],
+    );
+  } catch {
+    /* the local cache still works */
+  }
 }
 
 /**
- * True while reads that miss in D1 should also look in Neon for rows
- * buffered during a quota outage. Cheap gate: only after an outage has
- * actually been observed in this isolate (or the drill is on).
+ * True while rows written during a quota outage may still live only in
+ * Neon. Answers "should a D1 miss also look in Neon?".
  */
-export function failoverWindowActive(): boolean {
+export async function failoverWindowActive(): Promise<boolean> {
   if (isWriteForced()) return true;
-  return isNeonConfigured() && Date.now() < missRetryUntil;
+  if (!isNeonConfigured()) return false;
+  if (Date.now() < windowCacheUntil) return true;
+  if (Date.now() - windowCacheCheckedAt < 60_000) return windowCacheActive;
+  windowCacheCheckedAt = Date.now();
+  try {
+    const rows = await neonQuery<{ value: string }>(
+      `SELECT value FROM failover_meta WHERE key = 'outage_until'`,
+    );
+    const until = Number(rows[0]?.value ?? 0);
+    windowCacheActive = until > Date.now();
+    if (windowCacheActive) windowCacheUntil = until;
+  } catch {
+    windowCacheActive = false;
+  }
+  return windowCacheActive;
 }
 
 let syncInFlight = false;
 let lastLazySync = 0;
+let syncbackMode = false;
+
+/**
+ * While syncback runs, the failover driver must be OFF: a D1 write that
+ * fails mid-sync has to surface as an error (skip / retry), never get
+ * buffered back into the very store being drained — otherwise rows get
+ * marked synced while still living only in Neon.
+ */
+export function setSyncbackMode(on: boolean): void {
+  syncbackMode = on;
+}
 
 /** Called by db.ts whenever a D1 write succeeds — recovery detection. */
 export function noteD1WriteSuccess(): void {
@@ -102,10 +152,17 @@ async function runLazySyncback(): Promise<void> {
   }
 }
 
-/** Zero the isolate's pending counter after a successful syncback. */
+/** Zero the isolate's pending counter after a fully successful syncback. */
 export function clearPendingWrites(): void {
   pendingWrites = 0;
   lastQuotaFailure = 0;
+  windowCacheUntil = 0;
+  windowCacheActive = false;
+  windowCacheCheckedAt = Date.now();
+  // Publish the closed window so every isolate stops coalescing within a minute.
+  void neonQuery(`UPDATE failover_meta SET value = '0', updated_at = now() WHERE key = 'outage_until'`).catch(
+    () => {},
+  );
 }
 
 export function isSyncInFlight(): boolean {
@@ -114,7 +171,7 @@ export function isSyncInFlight(): boolean {
 
 /* ----------------------------------------------------- neon driver (HTTP) */
 
-type NeonSql = (query: string, params?: unknown[]) => Promise<Record<string, unknown>[]>;
+type NeonSql = { query: (query: string, params?: unknown[]) => Promise<Record<string, unknown>[]> };
 let sqlFn: NeonSql | null = null;
 
 async function neonExec(sql: string, params: unknown[]): Promise<Record<string, unknown>[]> {
@@ -124,7 +181,13 @@ async function neonExec(sql: string, params: unknown[]): Promise<Record<string, 
     const mod = (await import("@neondatabase/serverless")) as unknown as { neon: (u: string) => NeonSql };
     sqlFn = mod.neon(url);
   }
-  return sqlFn(sql, params);
+  // A stalled Neon request must never stall a request or a WebSocket frame:
+  // every call races an 8s deadline and surfaces as an error (callers catch).
+  const call = sqlFn.query(sql, params);
+  const deadline = new Promise<never>((_, reject) => {
+    setTimeout(() => reject(new Error("neon request timeout (8s)")), 8_000);
+  });
+  return Promise.race([call, deadline]);
 }
 
 /** Query Neon directly (Postgres SQL, `$1` placeholders) with row revival. */
@@ -304,6 +367,57 @@ function prepareForNeon(sql: string, params: unknown[]): { sql: string; params: 
   return { sql: toDollarPlaceholders(translateSqlForNeon(sql)), params };
 }
 
+/* ------------------------------------------------- store pinning (tx safety) */
+
+/**
+ * A multi-statement operation (the whiteboard persist chain: upsert doc →
+ * bump seq → insert event) must land in ONE store. If its first write
+ * fails over to Neon, the remaining writes must follow even when D1 is
+ * intermittently accepting writes again — otherwise statement 2 references
+ * a doc id that only exists in the other store (FOREIGN KEY failures,
+ * dropped strokes). The pin lives at most 5 seconds and is cleared at
+ * WebSocket-message boundaries, so it never leaks across requests.
+ */
+let pinUntil = 0;
+
+function pinNeon(): void {
+  pinUntil = Date.now() + 5_000;
+}
+
+export function unpinNeon(): void {
+  pinUntil = 0;
+}
+
+/** True while the current operation's writes are pinned to the mirror. */
+export function isPinnedToNeon(): boolean {
+  return pinUntil > Date.now();
+}
+
+/** Write straight to Neon (pinned continuation — no D1 attempt). */
+export async function runOnNeon(sql: string, params: unknown[]): Promise<{ changes: number }> {
+  try {
+    const prepared = prepareForNeon(sql, params);
+    let finalSql = prepared.sql;
+    if (!/\bRETURNING\b/i.test(finalSql) && isWriteStatement(finalSql)) {
+      finalSql += " RETURNING 1";
+    }
+    const rows = await neonExec(finalSql, prepared.params);
+    pendingWrites += 1;
+    return { changes: rows.length };
+  } catch (err) {
+    console.error(`[failover] pinned neon write failed: ${err instanceof Error ? err.message : String(err)}`);
+    throw err;
+  }
+}
+
+/** Read/write straight from Neon (pinned continuation of a transaction). */
+export async function readOnNeon(sql: string, params: unknown[]): Promise<QueryResultRow[]> {
+  const prepared = prepareForNeon(sql, params);
+  const rows = await neonExec(prepared.sql, prepared.params);
+  if (isWriteStatement(prepared.sql)) pendingWrites += 1;
+  return rows.map((r) => revive(r));
+}
+
 /* ------------------------------------------------------- failover writes */
 
 /**
@@ -312,7 +426,7 @@ function prepareForNeon(sql: string, params: unknown[]): { sql: string; params: 
  * failures stay loud — this is a quota shield, not an error blanket.
  */
 export async function runFailed(sql: string, params: unknown[], originalError: unknown): Promise<{ changes: number }> {
-  if (!isNeonConfigured()) throw originalError;
+  if (!isNeonConfigured() || syncbackMode) throw originalError;
   if (!isWriteForced() && !isD1QuotaError(originalError)) throw originalError;
   markQuotaFailure();
   try {
@@ -323,6 +437,7 @@ export async function runFailed(sql: string, params: unknown[], originalError: u
     }
     const rows = await neonExec(finalSql, prepared.params);
     pendingWrites += 1;
+    pinNeon();
     return { changes: rows.length };
   } catch (err) {
     console.error(`[failover] neon write failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -336,13 +451,16 @@ export async function runFailed(sql: string, params: unknown[], originalError: u
  * than D1 would; that is still better than a 500.
  */
 export async function allFailed(sql: string, params: unknown[], originalError: unknown): Promise<QueryResultRow[]> {
-  if (!isNeonConfigured()) throw originalError;
+  if (!isNeonConfigured() || syncbackMode) throw originalError;
   if (!isWriteForced() && !isD1QuotaError(originalError)) throw originalError;
   markQuotaFailure();
   try {
     const prepared = prepareForNeon(sql, params);
     const rows = await neonExec(prepared.sql, prepared.params);
-    if (isWriteStatement(prepared.sql)) pendingWrites += 1;
+    if (isWriteStatement(prepared.sql)) {
+      pendingWrites += 1;
+      pinNeon();
+    }
     return rows.map((r) => revive(r));
   } catch (err) {
     console.error(`[failover] neon read failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -359,7 +477,7 @@ const HOT_TABLES =
  * outage) — retry there. Returns null to keep D1's empty result.
  */
 export async function readIfEmpty(sql: string, params: unknown[]): Promise<QueryResultRow[] | null> {
-  if (!failoverWindowActive()) return null;
+  if (!(await failoverWindowActive())) return null;
   if (!HOT_TABLES.test(sql)) return null;
   try {
     const prepared = prepareForNeon(sql, params);
@@ -425,6 +543,74 @@ export async function lookupSessionUserRow(tokenHash: string): Promise<QueryResu
 
 /* ------------------------------------------------ room-state coalescing */
 
+/**
+ * Participant row for (room, user) buffered in Neon during an outage — the
+ * answer to every "is this person a member / may they draw?" check. Synced
+ * rows are excluded: by then D1 holds them.
+ */
+export async function neonMembership(
+  roomId: string,
+  userId: string,
+): Promise<{ role: string; status: string; write_access: string } | null> {
+  if (!isNeonConfigured()) return null;
+  try {
+    const rows = await neonQuery(
+      `SELECT role, status, write_access FROM room_participants
+        WHERE room_id = $1 AND user_id = $2 AND neon_synced_at IS NULL`,
+      [roomId, userId],
+    );
+    if (!rows.length) return null;
+    return {
+      role: String(rows[0].role),
+      status: String(rows[0].status),
+      write_access: String(rows[0].write_access),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Display name for a user whose profile lives in the mirror. */
+export async function neonDisplayName(userId: string): Promise<string | null> {
+  if (!isNeonConfigured()) return null;
+  try {
+    const rows = await neonQuery(`SELECT display_name FROM profiles WHERE user_id = $1`, [userId]);
+    return rows.length ? String(rows[0].display_name) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A room row buffered in Neon (created during an outage), by id. */
+export async function neonRoomById(roomId: string): Promise<QueryResultRow | null> {
+  if (!isNeonConfigured()) return null;
+  try {
+    const rows = await neonQuery(
+      `SELECT id, name, owner_id, archived_at, visibility, focused_question_id
+         FROM study_rooms WHERE id = $1 AND neon_synced_at IS NULL`,
+      [roomId],
+    );
+    return rows[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** A room row buffered in Neon, by join code. */
+export async function neonRoomByCode(code: string): Promise<QueryResultRow | null> {
+  if (!isNeonConfigured()) return null;
+  try {
+    const rows = await neonQuery(
+      `SELECT id, name FROM study_rooms WHERE upper(code) = upper($1) AND neon_synced_at IS NULL`,
+      [code.trim()],
+    );
+    return rows[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+
 export interface NeonRoomExtras {
   participants: Array<{
     user_id: string;
@@ -454,7 +640,7 @@ export interface NeonRoomExtras {
  * `neon_synced_at` are excluded, so nothing double-replays after syncback.
  */
 export async function loadNeonRoomExtras(roomId: string): Promise<NeonRoomExtras | null> {
-  if (!failoverWindowActive()) return null;
+  if (!(await failoverWindowActive())) return null;
   try {
     const [parts, msgs, evts] = await Promise.all([
       neonQuery(

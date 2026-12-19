@@ -34,18 +34,23 @@ const sql = neon(url);
 const ddlPath = join(here, "..", "migrations", "neon", "001_failover.sql");
 const ddl = readFileSync(ddlPath, "utf8");
 
-// Split on semicolons that end a line (statements contain none internally).
-const statements = ddl
-  .split(/;\s*(?:\n|--.*\n)*$/m)
+// Strip comment-only lines, then split statements on line-ending semicolons
+// (the DDL contains no semicolons inside statements or strings).
+const clean = ddl
+  .split("\n")
+  .filter((l) => !l.trim().startsWith("--"))
+  .join("\n");
+const statements = clean
+  .split(/;[ \t]*\r?\n|;[ \t]*$/)
   .map((s) => s.trim())
-  .filter((s) => s.length > 0 && !s.startsWith("--"));
+  .filter((s) => s.length > 0);
 
 let applied = 0;
 for (const stmt of statements) {
-  await sql(stmt + ";");
+  await sql.query(stmt + ";");
   applied += 1;
 }
 
-const [{ n }] = await sql("SELECT COUNT(*)::int AS n FROM failover_meta");
+const [{ n }] = await sql.query("SELECT COUNT(*)::int AS n FROM failover_meta");
 console.log(`Neon failover schema applied: ${applied} statements (${host}).`);
 console.log(`failover_meta rows: ${n}. Mirror is ready.`);

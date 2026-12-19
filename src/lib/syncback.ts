@@ -12,7 +12,7 @@
  * pre-outage strokes.
  */
 import { execute, queryOne, withTransaction, type QueryResultRow } from "./db";
-import { neonQuery, isNeonConfigured, clearPendingWrites, isD1QuotaError } from "./failover";
+import { neonQuery, isNeonConfigured, clearPendingWrites, isD1QuotaError, setSyncbackMode } from "./failover";
 
 export interface SyncReport {
   trigger: string;
@@ -40,6 +40,17 @@ export async function runSyncback(trigger: string): Promise<SyncReport> {
     report.skipped = "neon-not-configured";
     return report;
   }
+  // The failover driver stays OFF for the whole run: D1 failures must
+  // surface here (skip the run / error the table), never re-buffer.
+  setSyncbackMode(true);
+  try {
+    return await runSyncbackInner(trigger, report);
+  } finally {
+    setSyncbackMode(false);
+  }
+}
+
+async function runSyncbackInner(trigger: string, report: SyncReport): Promise<SyncReport> {
 
   // 1. Only sync while D1 actually accepts writes — otherwise we'd read the
   //    buffer and write it right back into a quota wall.
@@ -59,10 +70,18 @@ export async function runSyncback(trigger: string): Promise<SyncReport> {
     return report;
   }
 
-  // 2. Straight tables: users → profiles → sessions → reset tokens →
+  // 2. Straight tables: rooms → users → profiles → sessions → reset tokens →
   //    participants → messages → attempts (parents before children so D1's
   //    foreign keys are satisfied).
   const tables: MirrorTable[] = [
+    {
+      table: "study_rooms",
+      key: "id",
+      order: "created_at",
+      columns: ["id", "code", "name", "description", "owner_id", "exam_id", "subject_id", "visibility", "max_participants", "require_approval", "archived_at", "focused_question_id", "settings", "created_at", "updated_at"],
+      merge: `INSERT OR IGNORE INTO study_rooms (id, code, name, description, owner_id, exam_id, subject_id, visibility, max_participants, require_approval, archived_at, focused_question_id, settings, created_at, updated_at)
+                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)`,
+    },
     {
       table: "users",
       key: "id",
@@ -199,7 +218,9 @@ export async function runSyncback(trigger: string): Promise<SyncReport> {
     /* cosmetic */
   }
 
-  clearPendingWrites();
+  // Close the failover window only when the buffer drained cleanly; with
+  // per-table errors some rows may still be Neon-only.
+  if (report.errors.length === 0) clearPendingWrites();
   report.finishedAt = now();
   return report;
 }

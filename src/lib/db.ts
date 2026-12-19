@@ -213,33 +213,38 @@ function d1Driver(db: D1Database): Driver {
   return {
     async all(sql, params) {
       const bound = normalizeParams(params) as never[];
+      const { allFailed, readIfEmpty, noteD1WriteSuccess, isPinnedToNeon, readOnNeon } = await import("./failover");
+      // Pinned continuation: a write in this operation already failed over,
+      // so the rest of its statements (updates + inserts) must follow it.
+      if (isPinnedToNeon() && /^\s*(insert|update|delete|replace)\b/i.test(sql)) {
+        return readOnNeon(sql, params);
+      }
       let rows: QueryResultRow[];
       try {
         const res = await db.prepare(sql).bind(...bound).all();
         rows = (res.results ?? []).map(revive);
       } catch (err) {
         // Read quota exhausted (or the drill is on): serve what Neon has.
-        const { allFailed } = await import("./failover");
         return allFailed(sql, params, err);
       }
       if (rows.length === 0) {
         // A mirrored row may live in Neon (written during an outage).
-        const { readIfEmpty } = await import("./failover");
         const extra = await readIfEmpty(sql, params);
         if (extra) return extra;
       }
       if (/^\s*(insert|update|delete)\b/i.test(sql)) {
-        const { noteD1WriteSuccess } = await import("./failover");
         noteD1WriteSuccess();
       }
       return rows;
     },
     async run(sql, params) {
       const bound = normalizeParams(params) as never[];
-      const { runFailed, noteD1WriteSuccess, isWriteForced } = await import("./failover");
-      // Drill mode: pretend D1 is quota-blocked so writes exercise Neon.
-      if (/^\s*(insert|update|delete|replace)\b/i.test(sql) && isWriteForced()) {
-        return runFailed(sql, params, new Error("failover drill forced"));
+      const { runFailed, noteD1WriteSuccess, isWriteForced, isPinnedToNeon, runOnNeon } = await import("./failover");
+      if (/^\s*(insert|update|delete|replace)\b/i.test(sql)) {
+        // Pinned continuation of a failed-over operation.
+        if (isPinnedToNeon()) return runOnNeon(sql, params);
+        // Drill mode: pretend D1 is quota-blocked so writes exercise Neon.
+        if (isWriteForced()) return runFailed(sql, params, new Error("failover drill forced"));
       }
       let res: { meta?: { changes?: number } };
       try {

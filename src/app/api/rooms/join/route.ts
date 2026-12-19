@@ -3,6 +3,7 @@ import { handler, ok, readJson, HttpError, clientKey, rateLimit, rateLimitRespon
 import { roomJoinSchema } from "@/lib/validation";
 import { getCurrentUser } from "@/lib/auth";
 import { query, queryOne } from "@/lib/db";
+import { failoverWindowActive, neonRoomByCode, neonRoomById } from "@/lib/failover";
 
 export const runtime = "nodejs";
 
@@ -24,6 +25,11 @@ export const POST = handler(async (req: NextRequest) => {
       `SELECT id, name FROM study_rooms WHERE upper(code) = upper(?1) AND archived_at IS NULL`,
       [body.code.trim()],
     );
+  }
+  if (!room && (await failoverWindowActive()) && (body.roomId || body.code)) {
+    // Room created during a D1 quota outage — it lives in the Neon mirror.
+    const neonRoom = body.roomId ? await neonRoomById(body.roomId) : await neonRoomByCode(body.code ?? "");
+    if (neonRoom && !neonRoom.archived_at) room = { id: String(neonRoom.id), name: String(neonRoom.name) };
   }
   if (!room) {
     throw new HttpError(

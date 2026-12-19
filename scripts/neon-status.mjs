@@ -34,13 +34,13 @@ for (const t of tables) {
   const q = hasCol
     ? `SELECT COUNT(*)::int AS n FROM ${t} WHERE neon_synced_at IS NULL`
     : `SELECT COUNT(*)::int AS n FROM ${t}`;
-  const [{ n }] = await sql(q);
+  const [{ n }] = await sql.query(q);
   total += n;
   if (n > 0) console.log(`  ${t.padEnd(24)} ${String(n).padStart(6)}`);
 }
 if (total === 0) console.log("  (none — buffer is drained)");
 
-const meta = await sql("SELECT key, value FROM failover_meta ORDER BY key");
+const meta = await sql.query("SELECT key, value FROM failover_meta ORDER BY key");
 for (const m of meta) {
   console.log(`${m.key}: ${m.value}`);
 }

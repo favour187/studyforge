@@ -120,10 +120,18 @@ export class Realtime {
     }
     if (!raw || typeof raw.t !== "string") return;
 
+    // Each message is one logical operation: any store-pinning (multi-
+    // statement failover consistency) starts and ends here.
+    const { unpinNeon } = await import("@/lib/failover");
+    unpinNeon();
     try {
       await handleMessage(conn, raw, this.transport());
-    } catch {
-      /* a malformed message must never kill the socket */
+    } catch (err) {
+      // a malformed message must never kill the socket — but it must be
+      // visible in the logs, or failures hide silently.
+      console.error("[realtime] message handler failed:", err);
+    } finally {
+      unpinNeon();
     }
     this.persist(ws, conn);
   }
