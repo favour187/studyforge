@@ -8,8 +8,9 @@ import { randomBytes } from "node:crypto";
 export const runtime = "nodejs";
 
 function roomCode(): string {
-  // Unambiguous alphabet (no 0/O, 1/I/L)
-  const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  // Unambiguous alphabet: no 0/O, 1/I/L, and no S/5, Z/2, B/8, G/6 —
+  // every pair that gets misread when a code is shared by voice or screenshot.
+  const alphabet = "ACDEFHJKMNPQRTUVWXY34679";
   const bytes = randomBytes(6);
   let out = "";
   for (let i = 0; i < 6; i++) out += alphabet[bytes[i] % alphabet.length];

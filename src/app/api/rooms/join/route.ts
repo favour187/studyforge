@@ -25,7 +25,13 @@ export const POST = handler(async (req: NextRequest) => {
       [body.code.trim()],
     );
   }
-  if (!room) throw new HttpError(404, "No room found with that code.", "room_not_found");
+  if (!room) {
+    throw new HttpError(
+      404,
+      "No room found with that code. Double-check it — some characters look alike (like S and 5).",
+      "room_not_found",
+    );
+  }
 
   const existing = await queryOne<{ status: string }>(
     `SELECT status FROM room_participants WHERE room_id = ?1 AND user_id = ?2`,
