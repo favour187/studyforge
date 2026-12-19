@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { sendRealtime, subscribeRealtime, useRealtimeStatus } from "@/lib/realtime-client";
-import type { RoomMessage, RoomState, ServerMessage } from "@/realtime/types";
+import type { RoomMessage, RoomState, ServerMessage, WriteAccess } from "@/realtime/types";
 import { Whiteboard } from "@/components/whiteboard";
 import { Avatar, Badge, Button, Modal, Alert, Spinner } from "@/components/ui";
 import { cn, relativeTime } from "@/lib/utils";
@@ -16,6 +16,8 @@ import {
   MessageSquare,
   PenTool,
   Target,
+  PanelRightClose,
+  PanelRightOpen,
 } from "lucide-react";
 
 type Tab = "board" | "chat" | "people";
@@ -23,13 +25,17 @@ type Tab = "board" | "chat" | "people";
 export function RoomWorkspace({
   roomId,
   initialState,
-  canEdit,
+  canChat,
+  isHost,
   currentUserId,
   roomCode,
 }: {
   roomId: string;
   initialState: RoomState;
-  canEdit: boolean;
+  /** Members may chat; drawing is gated separately by `writeAccess`. */
+  canChat: boolean;
+  /** Host or moderator — may approve drawing requests. */
+  isHost: boolean;
   currentUserId: string;
   roomCode: string;
 }) {
@@ -40,8 +46,22 @@ export function RoomWorkspace({
   const [copied, setCopied] = React.useState(false);
   const [focusOpen, setFocusOpen] = React.useState(false);
   const [degraded, setDegraded] = React.useState(false);
+  const [askSent, setAskSent] = React.useState(false);
+  /** Desktop only — collapse the chat to give the board the full width. */
+  const [sidebarOpen, setSidebarOpen] = React.useState(true);
 
   const live = status === "open";
+
+  /** What I may do on the board right now. */
+  const me = state.participants.find((p) => p.userId === currentUserId);
+  const myWriteAccess: WriteAccess = isHost || (me && me.role !== "participant")
+    ? "granted"
+    : (me?.writeAccess ?? "none");
+  const canDraw = myWriteAccess === "granted";
+  /** Host sees everyone who is waiting on an answer. */
+  const pendingWriters = isHost
+    ? state.participants.filter((p) => p.writeAccess === "requested")
+    : [];
 
   // ------------------------------------------------------------ live updates
   React.useEffect(() => {
@@ -89,10 +109,25 @@ export function RoomWorkspace({
             focusedQuestion: msg.question ?? null,
           }));
           break;
+
+        case "write_access": {
+          if (msg.room !== roomId) break;
+          setState((prev) => ({
+            ...prev,
+            participants: prev.participants.map((p) =>
+              p.userId === msg.userId ? { ...p, writeAccess: msg.access } : p,
+            ),
+          }));
+          // If the host answered *my* request, drop the "waiting" banner.
+          if (msg.userId === currentUserId && (msg.access === "granted" || msg.access === "denied")) {
+            setAskSent(false);
+          }
+          break;
+        }
       }
     });
     return off;
-  }, [roomId]);
+  }, [roomId, currentUserId]);
 
   // Subscribe while mounted (also re-subscribes automatically after reconnect)
   React.useEffect(() => {
@@ -156,6 +191,23 @@ export function RoomWorkspace({
     [roomId, currentUserId],
   );
 
+  /** Ask the host for permission to draw. Idempotent — the server ignores repeats. */
+  function askWrite() {
+    if (!sendRealtime({ t: "ask_write", room: roomId })) return;
+    setAskSent(true);
+    // Optimistic: flip to `requested` so the button swaps straight away.
+    setState((prev) => ({
+      ...prev,
+      participants: prev.participants.map((p) =>
+        p.userId === currentUserId ? { ...p, writeAccess: "requested" as WriteAccess } : p,
+      ),
+    }));
+  }
+
+  function answerWrite(userId: string, access: "granted" | "denied") {
+    sendRealtime({ t: "set_write", room: roomId, userId, access });
+  }
+
   function invite() {
     const url = `${window.location.origin}/rooms/${roomId}`;
     navigator.clipboard
@@ -211,13 +263,28 @@ export function RoomWorkspace({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" size="sm" onClick={() => setFocusOpen(true)} disabled={!canEdit}>
+          <Button variant="secondary" size="sm" onClick={() => setFocusOpen(true)} disabled={!isHost}>
             <Target className="h-4 w-4" aria-hidden />
             Focus question
           </Button>
           <button type="button" className="btn btn-secondary btn-sm" onClick={invite}>
             {copied ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4" />}
             {copied ? "Copied" : "Invite"}
+          </button>
+          {/* Laptop only: swap the chat out to give the board the full width. */}
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm hidden lg:inline-flex"
+            onClick={() => setSidebarOpen((v) => !v)}
+            aria-pressed={sidebarOpen}
+            title={sidebarOpen ? "Hide chat" : "Show chat"}
+          >
+            {sidebarOpen ? (
+              <PanelRightClose className="h-4 w-4" aria-hidden />
+            ) : (
+              <PanelRightOpen className="h-4 w-4" aria-hidden />
+            )}
+            {sidebarOpen ? "Hide chat" : "Show chat"}
           </button>
         </div>
       </div>
@@ -264,7 +331,14 @@ export function RoomWorkspace({
       </div>
 
       {/* ------------------------------------------------------ workspace */}
-      <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_370px]">
+      <div
+        className={cn(
+          "mt-4 grid gap-4",
+          sidebarOpen
+            ? "lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px]"
+            : "lg:grid-cols-1",
+        )}
+      >
         <section
           className={cn(
             "card overflow-hidden",
@@ -272,15 +346,23 @@ export function RoomWorkspace({
           )}
           aria-label="Shared whiteboard"
         >
-          <div className="flex h-[62vh] min-h-[460px] flex-col lg:h-[calc(100vh-15rem)]">
-            <Whiteboard roomId={roomId} initialOps={state.whiteboard} canEdit={canEdit} />
+          {/* 100dvh keeps the board inside the phone's visible area once the
+              mobile browser chrome is accounted for. */}
+          <div className="flex h-[max(360px,calc(100dvh-16rem))] flex-col lg:h-[calc(100dvh-13.5rem)]">
+            <Whiteboard
+              roomId={roomId}
+              initialOps={state.whiteboard}
+              writeAccess={myWriteAccess}
+              onAskWrite={askWrite}
+            />
           </div>
         </section>
 
         <aside
           className={cn(
-            "flex min-h-[60vh] flex-col overflow-hidden rounded-card border border-line bg-surface lg:min-h-0 lg:h-[calc(100vh-15rem)]",
+            "flex min-h-[60vh] flex-col overflow-hidden rounded-card border border-line bg-surface lg:min-h-0 lg:h-[calc(100dvh-13.5rem)]",
             mobileShowAside ? "flex" : "hidden lg:flex",
+            !sidebarOpen && "lg:hidden",
           )}
           aria-label="Room chat and participants"
         >
@@ -306,14 +388,19 @@ export function RoomWorkspace({
           </div>
 
           {effectiveSide === "people" ? (
-            <PeoplePanel participants={state.participants} currentUserId={currentUserId} />
+            <PeoplePanel
+              participants={state.participants}
+              currentUserId={currentUserId}
+              isHost={isHost}
+              onAnswer={answerWrite}
+            />
           ) : (
             <ChatPanel
               roomId={roomId}
               messages={state.messages}
               participants={state.participants}
               focusedQuestion={state.focusedQuestion}
-              canEdit={canEdit}
+              canSend={canChat}
               degraded={!live}
               onSend={sendMessage}
               onShowPeople={() => {
@@ -342,7 +429,7 @@ function ChatPanel({
   messages,
   participants,
   focusedQuestion,
-  canEdit,
+  canSend,
   degraded,
   onSend,
   onShowPeople,
@@ -351,7 +438,7 @@ function ChatPanel({
   messages: RoomMessage[];
   participants: RoomState["participants"];
   focusedQuestion: RoomState["focusedQuestion"];
-  canEdit: boolean;
+  canSend: boolean;
   degraded: boolean;
   onSend: (body: string) => boolean;
   onShowPeople: () => void;
@@ -465,15 +552,15 @@ function ChatPanel({
             }}
             rows={1}
             maxLength={2000}
-            disabled={!canEdit}
-            placeholder={canEdit ? "Message the room…" : "Join the room to chat"}
+            disabled={!canSend}
+            placeholder={canSend ? "Message the room…" : "Join the room to chat"}
             aria-label="Message the room"
             className="field max-h-28 min-h-[42px] flex-1 resize-none py-2.5 text-sm"
           />
           <Button
             size="sm"
             onClick={send}
-            disabled={!draft.trim() || !canEdit}
+            disabled={!draft.trim() || !canSend}
             aria-label="Send message"
             className="h-[42px] px-3"
           >
@@ -535,15 +622,48 @@ function ChatBubble({ message: m }: { message: RoomMessage }) {
 function PeoplePanel({
   participants,
   currentUserId,
+  isHost,
+  onAnswer,
 }: {
   participants: RoomState["participants"];
   currentUserId: string;
+  isHost: boolean;
+  onAnswer: (userId: string, access: "granted" | "denied") => void;
 }) {
   const online = participants.filter((p) => p.online);
   const offline = participants.filter((p) => !p.online);
+  const requests = participants.filter((p) => p.writeAccess === "requested");
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3 scroll-thin">
+      {isHost && requests.length > 0 && (
+        <div className="mb-4 rounded-card border border-warning/35 bg-warning-soft p-3">
+          <p className="flex items-center gap-1.5 text-[0.625rem] font-semibold uppercase tracking-wider text-warning">
+            <PenTool className="h-3.5 w-3.5" aria-hidden />
+            Draw requests — {requests.length}
+          </p>
+          <ul className="mt-2 space-y-2">
+            {requests.map((p) => (
+              <li key={p.userId} className="flex items-center gap-2">
+                <Avatar name={p.displayName} src={p.avatarUrl} size={28} />
+                <span className="min-w-0 flex-1 truncate text-sm font-medium">{p.displayName}</span>
+                <Button size="sm" className="h-8 px-2.5 text-xs" onClick={() => onAnswer(p.userId, "granted")}>
+                  Allow
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="h-8 px-2.5 text-xs"
+                  onClick={() => onAnswer(p.userId, "denied")}
+                >
+                  Deny
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <p className="px-1 pb-2 text-[0.625rem] font-semibold uppercase tracking-wider text-ink-faint">
         Online — {online.length}
       </p>
@@ -601,9 +721,18 @@ function PersonRow({
           {p.displayName}
           {p.userId === currentUserId ? " (you)" : ""}
         </span>
-        <span className="block text-[0.6875rem] capitalize text-ink-muted">{p.role}</span>
+        <span className="block text-[0.6875rem] capitalize text-ink-muted">
+          {p.role}
+          {p.role === "participant" && p.writeAccess === "granted" ? " · can draw" : ""}
+        </span>
       </span>
       {p.role === "owner" ? <Badge tone="primary">Host</Badge> : null}
+      {p.role === "participant" && p.writeAccess === "requested" ? (
+        <Badge tone="warning">Asking</Badge>
+      ) : null}
+      {p.role === "participant" && p.writeAccess === "denied" ? (
+        <Badge tone="secondary">View only</Badge>
+      ) : null}
     </li>
   );
 }

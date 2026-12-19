@@ -36,8 +36,8 @@ export const POST = handler(async (req: NextRequest) => {
     throw new HttpError(403, "You are not allowed in this room.", "banned");
   }
 
-  const meta = await queryOne<{ max_participants: number; require_approval: boolean }>(
-    `SELECT max_participants, require_approval FROM study_rooms WHERE id = ?1`,
+  const meta = await queryOne<{ max_participants: number; require_approval: boolean; visibility: string; owner_id: string }>(
+    `SELECT max_participants, require_approval, visibility, owner_id FROM study_rooms WHERE id = ?1`,
     [room.id],
   );
 
@@ -54,11 +54,17 @@ export const POST = handler(async (req: NextRequest) => {
       throw new HttpError(409, "This room is full.", "room_full");
     }
 
+    // Public rooms are open to look at, but a joiner has to be invited to
+    // draw — otherwise anyone landing on the room could scribble on the board.
+    // Private rooms already vetted the joiner: they were given the 6-digit code.
+    const writeAccess =
+      meta?.owner_id === user.id || meta?.visibility !== "public" ? "granted" : "none";
+
     await query(
-      `INSERT INTO room_participants (room_id, user_id, role, status)
-       VALUES (?1,?2,'participant',?3)
+      `INSERT INTO room_participants (room_id, user_id, role, status, write_access)
+       VALUES (?1,?2,'participant',?3,?4)
        ON CONFLICT (room_id, user_id) DO UPDATE SET status = ?3, left_at = NULL`,
-      [room.id, user.id, meta?.require_approval ? "pending" : "active"],
+      [room.id, user.id, meta?.require_approval ? "pending" : "active", writeAccess],
     );
     await query(
       `INSERT INTO room_messages (room_id, user_id, kind, body)

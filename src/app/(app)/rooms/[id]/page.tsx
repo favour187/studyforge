@@ -20,14 +20,16 @@ export default async function RoomPage({ params }: { params: Promise<{ id: strin
   );
   if (!room) notFound();
 
-  const membership = await queryOne<{ status: string }>(
-    `SELECT status FROM room_participants WHERE room_id = ?1 AND user_id = ?2`,
+  const membership = await queryOne<{ status: string; role: "owner" | "moderator" | "participant" }>(
+    `SELECT status, role FROM room_participants WHERE room_id = ?1 AND user_id = ?2`,
     [id, user.id],
   );
 
   const isOwner = room.owner_id === user.id;
   const isActiveMember = membership?.status === "active";
   const canView = isActiveMember || isOwner || room.visibility === "public";
+  // Only the host (or a moderator) may approve drawing requests.
+  const isHost = isOwner || membership?.role === "moderator";
 
   if (!canView) {
     return (
@@ -62,7 +64,8 @@ export default async function RoomPage({ params }: { params: Promise<{ id: strin
     <RoomWorkspace
       roomId={id}
       initialState={state}
-      canEdit={isActiveMember || isOwner}
+      canChat={isActiveMember || isOwner}
+      isHost={isHost}
       currentUserId={user.id}
       roomCode={room.code}
     />

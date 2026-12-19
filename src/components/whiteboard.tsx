@@ -12,7 +12,7 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 import { sendRealtime } from "@/lib/realtime-client";
-import type { PersistedWbOp, WbOp } from "@/realtime/types";
+import type { PersistedWbOp, WbOp, WriteAccess } from "@/realtime/types";
 import {
   Pen,
   Highlighter,
@@ -27,6 +27,7 @@ import {
   Trash2,
   Send,
   Sparkles,
+  PenTool,
 } from "lucide-react";
 
 type Tool =
@@ -52,14 +53,19 @@ const uid = () =>
 export function Whiteboard({
   roomId,
   initialOps,
-  canEdit = true,
+  writeAccess = "granted",
+  onAskWrite,
   compact = false,
 }: {
   roomId: string;
   initialOps: PersistedWbOp[];
-  canEdit?: boolean;
+  /** My current drawing permission — see `WriteAccess` in realtime/types. */
+  writeAccess?: WriteAccess;
+  /** Ask the host for permission (shown when access is not yet granted). */
+  onAskWrite?: () => void;
   compact?: boolean;
 }) {
+  const canEdit = writeAccess === "granted";
   const canvasRef = React.useRef<HTMLCanvasElement>(null);
   const wrapRef = React.useRef<HTMLDivElement>(null);
   const [tool, setTool] = React.useState<Tool>("pen");
@@ -457,8 +463,13 @@ export function Whiteboard({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* toolbar */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-surface px-2.5 py-2">
+      {/*
+        Row 1 — the tools. Swipes sideways rather than wrapping, so the strip
+        keeps one predictable height on every screen and never eats the canvas.
+        Buttons are 36px so they are comfortably clickable with a mouse and
+        tappable with a thumb.
+      */}
+      <div className="flex items-center gap-1 overflow-x-auto border-b border-line bg-surface px-2 py-1.5 scroll-thin">
         {tools.map((t) => {
           const Icon = t.icon;
           const active = tool === t.id;
@@ -475,86 +486,108 @@ export function Whiteboard({
               title={t.label}
               aria-label={t.label}
               className={cn(
-                "rounded-lg p-2 transition-colors",
-                active ? "bg-primary text-white" : "text-ink-muted hover:bg-canvas hover:text-ink",
+                "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-all active:scale-95",
+                active
+                  ? "bg-primary text-white shadow-card"
+                  : "text-ink-muted hover:bg-canvas hover:text-ink",
               )}
             >
-              <Icon className="h-4 w-4" />
+              <Icon className="h-[18px] w-[18px]" />
             </button>
           );
         })}
 
-        <span className="mx-1 h-5 w-px bg-line" aria-hidden />
+        <span className="mx-1 h-5 w-px shrink-0 bg-line" aria-hidden />
 
-        {COLORS.map((c) => (
-          <button
-            key={c}
-            type="button"
-            onClick={() => setColor(c)}
-            aria-label={`Colour ${c}`}
-            aria-pressed={color === c}
-            className={cn(
-              "h-5.5 w-5.5 rounded-full border-2 transition-transform",
-              color === c ? "scale-110 border-ink" : "border-transparent",
-            )}
-            style={{ background: c, width: 22, height: 22 }}
-          />
-        ))}
-
-        <span className="mx-1 h-5 w-px bg-line" aria-hidden />
-
-        {WIDTHS.map((w) => (
-          <button
-            key={w}
-            type="button"
-            onClick={() => setWidth(w)}
-            aria-label={`Stroke width ${w}`}
-            aria-pressed={width === w}
-            className={cn(
-              "flex h-7 w-7 items-center justify-center rounded-lg",
-              width === w ? "bg-primary-soft" : "hover:bg-canvas",
-            )}
-          >
-            <span
-              className="rounded-full bg-ink"
-              style={{ width: Math.min(14, w + 2), height: Math.min(14, w + 2) }}
+        {/* Colour + thickness live with the tools so one glance shows everything. */}
+        <div className="flex shrink-0 items-center gap-1.5 pr-1">
+          {COLORS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              onClick={() => setColor(c)}
+              aria-label={`Colour ${c}`}
+              aria-pressed={color === c}
+              className={cn(
+                "h-6 w-6 shrink-0 rounded-full border-2 transition-transform active:scale-90",
+                color === c ? "scale-110 border-ink" : "border-transparent",
+              )}
+              style={{ background: c }}
             />
-          </button>
-        ))}
+          ))}
 
-        <span className="ml-auto flex items-center gap-1">
+          <span className="mx-1 h-5 w-px bg-line" aria-hidden />
+
+          {WIDTHS.map((w) => (
+            <button
+              key={w}
+              type="button"
+              onClick={() => setWidth(w)}
+              aria-label={`Stroke width ${w}`}
+              aria-pressed={width === w}
+              className={cn(
+                "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors",
+                width === w ? "bg-primary-soft ring-1 ring-primary/40" : "hover:bg-canvas",
+              )}
+            >
+              <span
+                className="rounded-full bg-ink"
+                style={{ width: Math.min(16, w + 2), height: Math.min(16, w + 2) }}
+              />
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/*
+        Row 2 — actions, pinned right. Undo and Clear are the two buttons people
+        reach for most, so they never scroll out of view.
+      */}
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-2 py-1.5">
+        <p className="truncate text-[0.6875rem] text-ink-muted" aria-live="polite">
+          {canEdit ? (
+            <>
+              Drawing as you — everyone in the room sees it live
+            </>
+          ) : (
+            "Viewing only"
+          )}
+        </p>
+        <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={() => setShowMath((v) => !v)}
             aria-pressed={showMath}
             title="Maths symbols"
             className={cn(
-              "flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium",
-              showMath ? "bg-secondary-soft text-secondary" : "text-ink-muted hover:bg-canvas",
+              "flex h-9 items-center gap-1 rounded-lg px-2.5 text-xs font-medium transition-colors",
+              showMath ? "bg-secondary-soft text-secondary" : "text-ink-muted hover:bg-canvas hover:text-ink",
             )}
           >
             <Sparkles className="h-3.5 w-3.5" aria-hidden />
-            Maths
+            <span className="hidden sm:inline">Maths</span>
           </button>
           <button
             type="button"
             onClick={undo}
+            disabled={!canEdit}
             title="Undo my last mark"
             aria-label="Undo my last mark"
-            className="rounded-lg p-2 text-ink-muted hover:bg-canvas hover:text-ink"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-canvas hover:text-ink disabled:opacity-40"
           >
             <Undo2 className="h-4 w-4" />
           </button>
           <button
             type="button"
             onClick={clearAll}
+            disabled={!canEdit}
             title="Clear board"
             aria-label="Clear board"
-            className="rounded-lg p-2 text-ink-muted hover:bg-danger-soft hover:text-danger"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-danger-soft hover:text-danger disabled:opacity-40"
           >
             <Trash2 className="h-4 w-4" />
           </button>
-        </span>
+        </div>
       </div>
 
       {showMath && (
@@ -595,13 +628,55 @@ export function Whiteboard({
       >
         <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
 
-        {!canEdit && (
-          <div className="absolute inset-x-0 top-3 mx-auto w-fit rounded-full bg-warning-soft px-3 py-1 text-xs font-medium text-warning">
-            View only — you are not a member of this room
+        {writeAccess !== "granted" && (
+          <div className="absolute inset-x-0 top-3 z-10 mx-auto w-[min(22rem,calc(100%-1.5rem))] rounded-card border border-line bg-white/95 p-3 text-center shadow-pop backdrop-blur">
+            {writeAccess === "requested" ? (
+              <>
+                <p className="text-sm font-medium">Waiting for the host…</p>
+                <p className="mt-0.5 text-xs text-ink-muted">
+                  You asked to draw. The host has to allow it first.
+                </p>
+                <div className="mt-2.5 flex justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onAskWrite}
+                    className="btn btn-secondary btn-sm"
+                    disabled
+                  >
+                    Request sent
+                  </button>
+                </div>
+              </>
+            ) : writeAccess === "denied" ? (
+              <>
+                <p className="text-sm font-medium">The host declined your request</p>
+                <p className="mt-0.5 text-xs text-ink-muted">
+                  You can still read the board and chat. Ask again if you change your mind.
+                </p>
+                <div className="mt-2.5 flex justify-center">
+                  <button type="button" onClick={onAskWrite} className="btn btn-primary btn-sm">
+                    Ask again
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-sm font-medium">Viewing only</p>
+                <p className="mt-0.5 text-xs text-ink-muted">
+                  Ask the host for permission and you can draw on this board too.
+                </p>
+                <div className="mt-2.5 flex justify-center">
+                  <button type="button" onClick={onAskWrite} className="btn btn-primary btn-sm">
+                    <PenTool className="h-3.5 w-3.5" aria-hidden />
+                    Ask to draw
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         )}
 
-        {visibleOps.length === 0 && !drawing && (
+        {visibleOps.length === 0 && !drawing && canEdit && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
             <p className="rounded-card border border-dashed border-line-strong bg-white/80 px-5 py-3 text-center text-sm text-ink-muted">
               Draw, write or paste a question — everyone sees it live.

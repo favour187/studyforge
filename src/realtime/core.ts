@@ -85,9 +85,10 @@ export async function loadRoomState(roomId: string, userId: string): Promise<Roo
       display_name: string;
       avatar_url: string | null;
       role: Participant["role"];
+      write_access: Participant["writeAccess"];
       joined_at: Date;
     }>(
-      `SELECT p.user_id, pr.display_name, pr.avatar_url, p.role, p.joined_at
+      `SELECT p.user_id, pr.display_name, pr.avatar_url, p.role, p.write_access, p.joined_at
          FROM room_participants p
          JOIN profiles pr ON pr.user_id = p.user_id
         WHERE p.room_id = ?1 AND p.status = 'active'
@@ -151,6 +152,8 @@ export async function loadRoomState(roomId: string, userId: string): Promise<Roo
       displayName: p.display_name,
       avatarUrl: p.avatar_url,
       role: p.role,
+      // Owners and moderators may always draw, whatever the column says.
+      writeAccess: p.role === "participant" ? p.write_access : "granted",
       online: online.get(p.user_id) ?? false,
     })),
     messages: messages
@@ -178,7 +181,15 @@ export async function loadRoomState(roomId: string, userId: string): Promise<Roo
 
 /* -------------------------------------------------------------- presence map */
 
-const roomPresence = new Map<string, Map<string, { displayName: string; avatarUrl: string | null; role: Participant["role"]; count: number }>>();
+type PresenceEntry = {
+  displayName: string;
+  avatarUrl: string | null;
+  role: Participant["role"];
+  writeAccess: Participant["writeAccess"];
+  count: number;
+};
+
+const roomPresence = new Map<string, Map<string, PresenceEntry>>();
 
 function presenceList(roomId: string): Participant[] {
   const m = roomPresence.get(roomId);
@@ -188,6 +199,7 @@ function presenceList(roomId: string): Participant[] {
     displayName: v.displayName,
     avatarUrl: v.avatarUrl,
     role: v.role,
+    writeAccess: v.role === "participant" ? v.writeAccess : "granted",
     online: true,
   }));
 }
@@ -199,8 +211,9 @@ async function refreshPresence(roomId: string, transport: Transport) {
     display_name: string;
     avatar_url: string | null;
     role: Participant["role"];
+    write_access: Participant["writeAccess"];
   }>(
-    `SELECT p.user_id, pr.display_name, pr.avatar_url, p.role
+    `SELECT p.user_id, pr.display_name, pr.avatar_url, p.role, p.write_access
        FROM room_participants p JOIN profiles pr ON pr.user_id = p.user_id
       WHERE p.room_id = ?1 AND p.status = 'active'`,
     [roomId],
@@ -213,6 +226,7 @@ async function refreshPresence(roomId: string, transport: Transport) {
       displayName: m.display_name,
       avatarUrl: m.avatar_url,
       role: m.role,
+      writeAccess: m.role === "participant" ? m.write_access : "granted",
       online: live.has(m.user_id),
     });
   }
@@ -223,6 +237,7 @@ async function refreshPresence(roomId: string, transport: Transport) {
         displayName: v.displayName,
         avatarUrl: v.avatarUrl,
         role: v.role,
+        writeAccess: v.role === "participant" ? v.writeAccess : "granted",
         online: true,
       });
     } else {
@@ -231,6 +246,19 @@ async function refreshPresence(roomId: string, transport: Transport) {
     }
   }
   transport.broadcast(roomId, { t: "presence", room: roomId, participants: [...merged.values()] });
+}
+
+/** True when this user may draw right now (owner/moderator, or granted access). */
+export async function canUserWrite(roomId: string, userId: string): Promise<boolean> {
+  const room = await queryOne<{ owner_id: string }>(`SELECT owner_id FROM study_rooms WHERE id = ?1`, [roomId]);
+  if (!room) return false;
+  if (room.owner_id === userId) return true;
+  const p = await queryOne<{ role: Participant["role"]; status: string; write_access: Participant["writeAccess"] }>(
+    `SELECT role, status, write_access FROM room_participants WHERE room_id = ?1 AND user_id = ?2`,
+    [roomId, userId],
+  );
+  if (!p || p.status !== "active") return false;
+  return p.role !== "participant" || p.write_access === "granted";
 }
 
 /* ------------------------------------------------------------------ handlers */
@@ -273,11 +301,12 @@ export async function handleMessage(
         roomPresence.set(raw.room, m);
       }
       const existing = m.get(conn.userId);
+      const me = state.participants.find((p) => p.userId === conn.userId);
       m.set(conn.userId, {
         displayName: conn.displayName,
         avatarUrl: conn.avatarUrl,
-        role:
-          state.participants.find((p) => p.userId === conn.userId)?.role ?? "participant",
+        role: me?.role ?? "participant",
+        writeAccess: me?.writeAccess ?? "none",
         count: (existing?.count ?? 0) + 1,
       });
 
@@ -342,16 +371,14 @@ export async function handleMessage(
         return;
       }
 
-      const access = await queryOne<{ id: string }>(
-        `SELECT r.id FROM study_rooms r
-          WHERE r.id = ?1
-            AND (r.visibility = 'public'
-                 OR EXISTS (SELECT 1 FROM room_participants p
-                            WHERE p.room_id = r.id AND p.user_id = ?2 AND p.status = 'active'))`,
-        [raw.room, conn.userId],
-      );
-      if (!access) {
-        conn.send({ t: "error", code: "forbidden", message: "You cannot draw in this room." });
+      // Drawing needs explicit write access. Previously a public room let any
+      // connection draw — that is exactly what the host-approval flow closes.
+      if (!(await canUserWrite(raw.room, conn.userId))) {
+        conn.send({
+          t: "error",
+          code: "forbidden",
+          message: "Ask the host for permission to draw in this room.",
+        });
         return;
       }
 
@@ -456,6 +483,113 @@ export async function handleMessage(
         room: raw.room,
         questionId: raw.questionId ?? null,
         question,
+      });
+      return;
+    }
+
+    /* ---------------------------------------------------- whiteboard access */
+
+    case "ask_write": {
+      const me = await queryOne<{ role: Participant["role"]; status: string; write_access: Participant["writeAccess"] }>(
+        `SELECT role, status, write_access FROM room_participants WHERE room_id = ?1 AND user_id = ?2`,
+        [raw.room, conn.userId],
+      );
+      if (!me || me.status !== "active") {
+        conn.send({ t: "error", code: "forbidden", message: "Join the room before asking to draw." });
+        return;
+      }
+      if (me.role !== "participant") {
+        // Hosts and moderators already draw — nothing to ask for.
+        conn.send({ t: "write_access", room: raw.room, userId: conn.userId, access: "granted", by: conn.userId });
+        return;
+      }
+      if (me.write_access === "granted") {
+        conn.send({ t: "write_access", room: raw.room, userId: conn.userId, access: "granted", by: conn.userId });
+        return;
+      }
+      // `requested` is sticky so a refresh doesn't lose the queue position,
+      // but we only announce the first time to keep chat readable.
+      const firstAsk = me.write_access !== "requested";
+      await query(`UPDATE room_participants SET write_access = 'requested' WHERE room_id = ?1 AND user_id = ?2`, [
+        raw.room,
+        conn.userId,
+      ]);
+
+      if (firstAsk) {
+        await query(`INSERT INTO room_messages (room_id, user_id, kind, body) VALUES (?1,?2,'system',?3)`, [
+          raw.room,
+          conn.userId,
+          `${conn.displayName} asked the host for permission to draw`,
+        ]);
+      }
+
+      transport.broadcast(raw.room, {
+        t: "write_access",
+        room: raw.room,
+        userId: conn.userId,
+        access: "requested",
+        by: conn.userId,
+      });
+      return;
+    }
+
+    case "set_write": {
+      const target = raw.userId?.trim();
+      if (!target || (raw.access !== "granted" && raw.access !== "denied")) {
+        conn.send({ t: "error", code: "bad_op", message: "Invalid permission change." });
+        return;
+      }
+
+      const access = await queryOne<{ owner_id: string; role: Participant["role"] | null }>(
+        `SELECT r.owner_id, p.role
+           FROM study_rooms r
+           LEFT JOIN room_participants p ON p.room_id = r.id AND p.user_id = ?2 AND p.status = 'active'
+          WHERE r.id = ?1`,
+        [raw.room, conn.userId],
+      );
+      const isPrivileged =
+        access && (access.owner_id === conn.userId || access.role === "owner" || access.role === "moderator");
+      if (!isPrivileged) {
+        conn.send({ t: "error", code: "forbidden", message: "Only the host can allow people to draw." });
+        return;
+      }
+      if (target === conn.userId) {
+        conn.send({ t: "error", code: "bad_op", message: "You already have permission to draw." });
+        return;
+      }
+
+      const targetRow = await queryOne<{ user_id: string; display_name: string | null; write_access: string }>(
+        `SELECT p.user_id, pr.display_name, p.write_access
+           FROM room_participants p LEFT JOIN profiles pr ON pr.user_id = p.user_id
+          WHERE p.room_id = ?1 AND p.user_id = ?2 AND p.status = 'active'`,
+        [raw.room, target],
+      );
+      if (!targetRow) {
+        conn.send({ t: "error", code: "not_found", message: "That person is not in this room." });
+        return;
+      }
+
+      await query(`UPDATE room_participants SET write_access = ?3 WHERE room_id = ?1 AND user_id = ?2`, [
+        raw.room,
+        target,
+        raw.access,
+      ]);
+
+      const name = targetRow.display_name ?? "A member";
+      await query(`INSERT INTO room_messages (room_id, user_id, kind, body) VALUES (?1,?2,'system',?3)`, [
+        raw.room,
+        conn.userId,
+        raw.access === "granted"
+          ? `The host allowed ${name} to draw on the board`
+          : `The host declined ${name}'s request to draw`,
+      ]);
+
+      transport.broadcast(raw.room, {
+        t: "write_access",
+        room: raw.room,
+        userId: target,
+        access: raw.access,
+        by: conn.userId,
       });
       return;
     }

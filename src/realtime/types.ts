@@ -4,11 +4,22 @@
  * Platform-agnostic: no Node or DOM APIs here.
  */
 
+/**
+ * Who may draw on the whiteboard.
+ *   none      joined a public room, has not asked the host yet
+ *   requested asked the host, waiting for an answer
+ *   granted   may draw
+ *   denied    host said no (may ask again)
+ * Owners and moderators are always treated as `granted`.
+ */
+export type WriteAccess = "none" | "requested" | "granted" | "denied";
+
 export type Participant = {
   userId: string;
   displayName: string;
   avatarUrl: string | null;
   role: "owner" | "moderator" | "participant";
+  writeAccess: WriteAccess;
   online: boolean;
   lastSeenAt?: number;
 };
@@ -90,6 +101,10 @@ export type ClientMessage =
   | { t: "typing"; room: string }
   | { t: "wb_op"; room: string; op: WbOp }
   | { t: "focus"; room: string; questionId: string | null }
+  /** Ask the host for permission to draw (public rooms). */
+  | { t: "ask_write"; room: string }
+  /** Host only — grant or refuse someone's drawing permission. */
+  | { t: "set_write"; room: string; userId: string; access: "granted" | "denied" }
   | { t: "ping" };
 
 /* --------------------------------------------------------------- server → client */
@@ -103,6 +118,8 @@ export type ServerMessage =
   | { t: "wb_op"; room: string; op: PersistedWbOp }
   | { t: "wb_clear"; room: string; seq: number }
   | { t: "focus"; room: string; questionId: string | null; question?: RoomState["focusedQuestion"] }
+  /** Someone's drawing permission changed — refresh the People panel. */
+  | { t: "write_access"; room: string; userId: string; access: WriteAccess; by: string }
   | { t: "error"; code: string; message: string }
   | { t: "pong" };
 
@@ -116,6 +133,8 @@ export function isClientMessage(v: unknown): v is ClientMessage {
     t === "typing" ||
     t === "wb_op" ||
     t === "focus" ||
+    t === "ask_write" ||
+    t === "set_write" ||
     t === "ping"
   );
 }
