@@ -1,12 +1,10 @@
 #!/usr/bin/env node
 /**
- * Push the imported ALOC past questions from the local SQLite file to the
- * remote Cloudflare D1 database.
+ * Push the local question bank (ALOC + exam-prep-ng imports) to the remote
+ * Cloudflare D1 database.
  *
- * Only the tables the import touches are exported — `subjects` (some boards
- * gain subjects they did not have), `questions` with `source = 'aloc'`, and
- * their `question_options`. Everything uses INSERT OR IGNORE so re-running is
- * safe. Statements are capped at ~60 KB because D1 limits a single statement,
+ * Exports `subjects`, `questions` and `question_options` in full. Everything
+ * uses INSERT OR IGNORE so re-running is safe and only new rows land. Statements are capped at ~60 KB because D1 limits a single statement,
  * and each batch is written to its own file so a failure can be retried
  * without replaying everything.
  *
@@ -86,12 +84,12 @@ function exportTable(table, where, params = []) {
 }
 
 console.log("exporting…");
+// Everything: INSERT OR IGNORE keyed on the primary key makes re-running safe
+// and pulls across questions imported from any source.
 const subjects = exportTable("subjects", null);
-const questions = exportTable("questions", "source = 'aloc'");
+const questions = exportTable("questions", null);
 const qids = db
-  .prepare(
-    `SELECT id FROM questions WHERE source = 'aloc' ORDER BY id`,
-  )
+  .prepare(`SELECT id FROM questions ORDER BY id`)
   .all()
   .map((r) => r.id);
 
@@ -127,12 +125,7 @@ const optionChunks = [];
     flush();
   }
 }
-const optionRows = db
-  .prepare(
-    `SELECT count(*) AS c FROM question_options WHERE question_id IN
-       (SELECT id FROM questions WHERE source = 'aloc')`,
-  )
-  .get().c;
+const optionRows = db.prepare(`SELECT count(*) AS c FROM question_options`).get().c;
 
 console.log(`  subjects          ${subjects.rows}`);
 console.log(`  questions         ${questions.rows}`);
