@@ -194,3 +194,229 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   hits         INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (bucket, bucket_key, window_start)
 );
+
+-- ---------------------------------------------------------------------------
+-- Social, tutor and planner mirrors: every table a signed-in user can write
+-- during an outage, so a quota day never takes the whole product down.
+
+CREATE TABLE IF NOT EXISTS communities (
+  id           TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+  slug         TEXT NOT NULL UNIQUE,
+  name         TEXT NOT NULL,
+  description  TEXT,
+  kind         TEXT NOT NULL DEFAULT 'general',
+  exam_id      TEXT,
+  subject_id   TEXT,
+  owner_id     TEXT,
+  icon         TEXT,
+  colour       TEXT NOT NULL DEFAULT '#06B6D4',
+  member_count INTEGER NOT NULL DEFAULT 0,
+  post_count   INTEGER NOT NULL DEFAULT 0,
+  created_at   TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'),'YYYY-MM-DD HH24:MI:SS'),
+  neon_synced_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS community_members (
+  community_id TEXT NOT NULL,
+  user_id      TEXT NOT NULL,
+  role         TEXT NOT NULL DEFAULT 'member',
+  joined_at    TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'),'YYYY-MM-DD HH24:MI:SS'),
+  neon_synced_at TIMESTAMPTZ,
+  PRIMARY KEY (community_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS community_posts (
+  id             TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+  community_id   TEXT NOT NULL,
+  author_id      TEXT,
+  kind           TEXT NOT NULL DEFAULT 'discussion',
+  title          TEXT NOT NULL,
+  body           TEXT NOT NULL,
+  resource_url   TEXT,
+  pinned         SMALLINT NOT NULL DEFAULT 0,
+  reply_count    INTEGER NOT NULL DEFAULT 0,
+  reaction_count INTEGER NOT NULL DEFAULT 0,
+  created_at     TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'),'YYYY-MM-DD HH24:MI:SS'),
+  updated_at     TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'),'YYYY-MM-DD HH24:MI:SS'),
+  neon_synced_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS community_posts_community_idx ON community_posts (community_id, created_at);
+
+CREATE TABLE IF NOT EXISTS post_comments (
+  id          TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+  post_id     TEXT NOT NULL,
+  author_id   TEXT,
+  body        TEXT NOT NULL,
+  created_at  TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'),'YYYY-MM-DD HH24:MI:SS'),
+  neon_synced_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS post_reactions (
+  post_id    TEXT NOT NULL,
+  user_id    TEXT NOT NULL,
+  reaction   TEXT NOT NULL DEFAULT 'like',
+  created_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'),'YYYY-MM-DD HH24:MI:SS'),
+  neon_synced_at TIMESTAMPTZ,
+  PRIMARY KEY (post_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS follows (
+  follower_id  TEXT NOT NULL,
+  following_id TEXT NOT NULL,
+  created_at   TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'),'YYYY-MM-DD HH24:MI:SS'),
+  neon_synced_at TIMESTAMPTZ,
+  PRIMARY KEY (follower_id, following_id)
+);
+
+CREATE TABLE IF NOT EXISTS bookmarks (
+  user_id     TEXT NOT NULL,
+  question_id TEXT NOT NULL,
+  note        TEXT,
+  created_at  TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'),'YYYY-MM-DD HH24:MI:SS'),
+  neon_synced_at TIMESTAMPTZ,
+  PRIMARY KEY (user_id, question_id)
+);
+
+CREATE TABLE IF NOT EXISTS ai_conversations (
+  id           TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id      TEXT NOT NULL,
+  title        TEXT NOT NULL DEFAULT 'New conversation',
+  context_type TEXT NOT NULL DEFAULT 'tutor',
+  context_id   TEXT,
+  subject_id   TEXT,
+  created_at   TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'),'YYYY-MM-DD HH24:MI:SS'),
+  updated_at   TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'),'YYYY-MM-DD HH24:MI:SS'),
+  neon_synced_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS ai_conversations_user_idx ON ai_conversations (user_id, updated_at);
+
+CREATE TABLE IF NOT EXISTS ai_messages (
+  id              TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+  conversation_id TEXT NOT NULL,
+  role            TEXT NOT NULL,
+  content         TEXT NOT NULL,
+  tokens_used     INTEGER,
+  provider        TEXT,
+  model           TEXT,
+  metadata        TEXT NOT NULL DEFAULT '{}',
+  created_at      TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'),'YYYY-MM-DD HH24:MI:SS'),
+  neon_synced_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS ai_messages_conversation_idx ON ai_messages (conversation_id, created_at);
+
+CREATE TABLE IF NOT EXISTS ai_insights (
+  id           TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id      TEXT NOT NULL,
+  kind         TEXT NOT NULL,
+  subject_id   TEXT,
+  topic_id     TEXT,
+  payload      TEXT NOT NULL DEFAULT '{}',
+  dismissed_at TEXT,
+  created_at   TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'),'YYYY-MM-DD HH24:MI:SS'),
+  neon_synced_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS study_plans (
+  id           TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id      TEXT NOT NULL,
+  title        TEXT NOT NULL,
+  start_date   TEXT NOT NULL,
+  end_date     TEXT NOT NULL,
+  timezone     TEXT NOT NULL DEFAULT 'Africa/Lagos',
+  goal_minutes INTEGER NOT NULL DEFAULT 1200,
+  exam_id      TEXT,
+  status       TEXT NOT NULL DEFAULT 'active',
+  archived_at  TEXT,
+  created_at   TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'),'YYYY-MM-DD HH24:MI:SS'),
+  neon_synced_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS plan_tasks (
+  id               TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+  plan_id          TEXT NOT NULL,
+  user_id          TEXT NOT NULL,
+  title            TEXT NOT NULL,
+  subject_id       TEXT,
+  topic_id         TEXT,
+  scheduled_date   TEXT NOT NULL,
+  start_time       TEXT,
+  duration_minutes INTEGER NOT NULL DEFAULT 45,
+  kind             TEXT NOT NULL DEFAULT 'practice',
+  exam_id          TEXT,
+  status           TEXT NOT NULL DEFAULT 'planned',
+  notes            TEXT,
+  completed_at     TEXT,
+  created_at       TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'),'YYYY-MM-DD HH24:MI:SS'),
+  updated_at       TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'),'YYYY-MM-DD HH24:MI:SS'),
+  neon_synced_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS plan_tasks_plan_idx ON plan_tasks (plan_id, scheduled_date);
+
+CREATE TABLE IF NOT EXISTS study_sessions (
+  id               TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id          TEXT NOT NULL,
+  task_id          TEXT,
+  subject_id       TEXT,
+  started_at       TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'),'YYYY-MM-DD HH24:MI:SS'),
+  ended_at         TEXT,
+  duration_minutes INTEGER,
+  kind             TEXT NOT NULL DEFAULT 'focus',
+  notes            TEXT,
+  neon_synced_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS reminders (
+  id           TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id      TEXT NOT NULL,
+  task_id      TEXT,
+  remind_at    TEXT NOT NULL,
+  message      TEXT NOT NULL,
+  channel      TEXT NOT NULL DEFAULT 'in_app',
+  sent_at      TEXT,
+  dismissed_at TEXT,
+  created_at   TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'),'YYYY-MM-DD HH24:MI:SS'),
+  neon_synced_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id         TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id    TEXT NOT NULL,
+  type       TEXT NOT NULL,
+  title      TEXT NOT NULL,
+  body       TEXT NOT NULL DEFAULT '',
+  href       TEXT,
+  data       TEXT NOT NULL DEFAULT '{}',
+  read_at    TEXT,
+  created_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'),'YYYY-MM-DD HH24:MI:SS'),
+  neon_synced_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS notifications_user_idx ON notifications (user_id, created_at);
+
+CREATE TABLE IF NOT EXISTS content_reports (
+  id          TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+  reporter_id TEXT,
+  target_type TEXT NOT NULL,
+  target_id   TEXT NOT NULL,
+  reason      TEXT NOT NULL,
+  details     TEXT,
+  status      TEXT NOT NULL DEFAULT 'open',
+  created_at  TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'),'YYYY-MM-DD HH24:MI:SS'),
+  resolved_at TEXT,
+  neon_synced_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS question_attempts (
+  id                 TEXT PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id            TEXT NOT NULL,
+  question_id        TEXT NOT NULL,
+  subject_id         TEXT NOT NULL,
+  topic_id           TEXT,
+  attempt_id         TEXT,
+  selected_option_id TEXT,
+  is_correct         SMALLINT,
+  context            TEXT NOT NULL DEFAULT 'practice',
+  time_spent_ms      INTEGER NOT NULL DEFAULT 0,
+  created_at         TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'),'YYYY-MM-DD HH24:MI:SS'),
+  neon_synced_at     TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS question_attempts_user_idx ON question_attempts (user_id, created_at);

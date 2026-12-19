@@ -115,6 +115,176 @@ async function runSyncbackInner(trigger: string, report: SyncReport): Promise<Sy
                 VALUES (?1,?2,?3,?4,?5,?6)`,
     },
     {
+      table: "communities",
+      key: "id",
+      order: "created_at",
+      columns: ["id", "slug", "name", "description", "kind", "exam_id", "subject_id", "owner_id", "icon", "colour", "member_count", "post_count", "created_at"],
+      merge: `INSERT INTO communities (id, slug, name, description, kind, exam_id, subject_id, owner_id, icon, colour, member_count, post_count, created_at)
+                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)
+                ON CONFLICT (id) DO UPDATE SET
+                  member_count = max(communities.member_count, excluded.member_count),
+                  post_count = max(communities.post_count, excluded.post_count)`,
+    },
+    {
+      table: "community_members",
+      key: "user_id",
+      order: "joined_at",
+      columns: ["community_id", "user_id", "role", "joined_at"],
+      merge: `INSERT OR IGNORE INTO community_members (community_id, user_id, role, joined_at)
+                VALUES (?1,?2,?3,?4)`,
+    },
+    {
+      table: "community_posts",
+      key: "id",
+      order: "created_at",
+      columns: ["id", "community_id", "author_id", "kind", "title", "body", "resource_url", "pinned", "reply_count", "reaction_count", "created_at", "updated_at"],
+      merge: `INSERT INTO community_posts (id, community_id, author_id, kind, title, body, resource_url, pinned, reply_count, reaction_count, created_at, updated_at)
+                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)
+                ON CONFLICT (id) DO UPDATE SET
+                  reply_count = max(community_posts.reply_count, excluded.reply_count),
+                  reaction_count = max(community_posts.reaction_count, excluded.reaction_count),
+                  pinned = excluded.pinned,
+                  updated_at = max(community_posts.updated_at, excluded.updated_at)`,
+    },
+    {
+      table: "post_comments",
+      key: "id",
+      order: "created_at",
+      columns: ["id", "post_id", "author_id", "body", "created_at"],
+      merge: `INSERT OR IGNORE INTO post_comments (id, post_id, author_id, body, created_at)
+                VALUES (?1,?2,?3,?4,?5)`,
+    },
+    {
+      table: "post_reactions",
+      key: "user_id",
+      order: "created_at",
+      columns: ["post_id", "user_id", "reaction", "created_at"],
+      merge: `INSERT INTO post_reactions (post_id, user_id, reaction, created_at)
+                VALUES (?1,?2,?3,?4)
+                ON CONFLICT (post_id, user_id) DO UPDATE SET reaction = excluded.reaction`,
+    },
+    {
+      table: "follows",
+      key: "follower_id",
+      order: "created_at",
+      columns: ["follower_id", "following_id", "created_at"],
+      merge: `INSERT OR IGNORE INTO follows (follower_id, following_id, created_at)
+                VALUES (?1,?2,?3)`,
+    },
+    {
+      table: "bookmarks",
+      key: "user_id",
+      order: "created_at",
+      columns: ["user_id", "question_id", "note", "created_at"],
+      merge: `INSERT INTO bookmarks (user_id, question_id, note, created_at)
+                VALUES (?1,?2,?3,?4)
+                ON CONFLICT (user_id, question_id) DO UPDATE SET
+                  note = COALESCE(excluded.note, bookmarks.note)`,
+    },
+    {
+      table: "ai_conversations",
+      key: "id",
+      order: "created_at",
+      columns: ["id", "user_id", "title", "context_type", "context_id", "subject_id", "created_at", "updated_at"],
+      merge: `INSERT INTO ai_conversations (id, user_id, title, context_type, context_id, subject_id, created_at, updated_at)
+                VALUES (?1,?2,?3,?4,?5,?6,?7,?8)
+                ON CONFLICT (id) DO UPDATE SET
+                  title = excluded.title,
+                  updated_at = max(ai_conversations.updated_at, excluded.updated_at)`,
+    },
+    {
+      table: "ai_messages",
+      key: "id",
+      order: "created_at",
+      columns: ["id", "conversation_id", "role", "content", "tokens_used", "provider", "model", "metadata", "created_at"],
+      merge: `INSERT OR IGNORE INTO ai_messages (id, conversation_id, role, content, tokens_used, provider, model, metadata, created_at)
+                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)`,
+    },
+    {
+      table: "ai_insights",
+      key: "id",
+      order: "created_at",
+      columns: ["id", "user_id", "kind", "subject_id", "topic_id", "payload", "dismissed_at", "created_at"],
+      merge: `INSERT INTO ai_insights (id, user_id, kind, subject_id, topic_id, payload, dismissed_at, created_at)
+                VALUES (?1,?2,?3,?4,?5,?6,?7,?8)
+                ON CONFLICT (id) DO UPDATE SET
+                  dismissed_at = COALESCE(ai_insights.dismissed_at, excluded.dismissed_at)`,
+    },
+    {
+      table: "study_plans",
+      key: "id",
+      order: "created_at",
+      columns: ["id", "user_id", "title", "start_date", "end_date", "timezone", "goal_minutes", "exam_id", "status", "archived_at", "created_at"],
+      merge: `INSERT INTO study_plans (id, user_id, title, start_date, end_date, timezone, goal_minutes, exam_id, status, archived_at, created_at)
+                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+                ON CONFLICT (id) DO UPDATE SET
+                  status = CASE WHEN study_plans.status != 'active' THEN study_plans.status ELSE excluded.status END,
+                  archived_at = COALESCE(study_plans.archived_at, excluded.archived_at)`,
+    },
+    {
+      table: "plan_tasks",
+      key: "id",
+      order: "created_at",
+      columns: ["id", "plan_id", "user_id", "title", "subject_id", "topic_id", "scheduled_date", "start_time", "duration_minutes", "kind", "exam_id", "status", "notes", "completed_at", "created_at", "updated_at"],
+      merge: `INSERT INTO plan_tasks (id, plan_id, user_id, title, subject_id, topic_id, scheduled_date, start_time, duration_minutes, kind, exam_id, status, notes, completed_at, created_at, updated_at)
+                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)
+                ON CONFLICT (id) DO UPDATE SET
+                  status = CASE WHEN excluded.status IN ('done','in_progress') THEN excluded.status ELSE plan_tasks.status END,
+                  notes = COALESCE(excluded.notes, plan_tasks.notes),
+                  completed_at = COALESCE(plan_tasks.completed_at, excluded.completed_at)`,
+    },
+    {
+      table: "study_sessions",
+      key: "id",
+      order: "started_at",
+      columns: ["id", "user_id", "task_id", "subject_id", "started_at", "ended_at", "duration_minutes", "kind", "notes"],
+      merge: `INSERT INTO study_sessions (id, user_id, task_id, subject_id, started_at, ended_at, duration_minutes, kind, notes)
+                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)
+                ON CONFLICT (id) DO UPDATE SET
+                  ended_at = COALESCE(study_sessions.ended_at, excluded.ended_at),
+                  duration_minutes = COALESCE(study_sessions.duration_minutes, excluded.duration_minutes)`,
+    },
+    {
+      table: "reminders",
+      key: "id",
+      order: "created_at",
+      columns: ["id", "user_id", "task_id", "remind_at", "message", "channel", "sent_at", "dismissed_at", "created_at"],
+      merge: `INSERT INTO reminders (id, user_id, task_id, remind_at, message, channel, sent_at, dismissed_at, created_at)
+                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)
+                ON CONFLICT (id) DO UPDATE SET
+                  sent_at = COALESCE(reminders.sent_at, excluded.sent_at),
+                  dismissed_at = COALESCE(reminders.dismissed_at, excluded.dismissed_at)`,
+    },
+    {
+      table: "notifications",
+      key: "id",
+      order: "created_at",
+      columns: ["id", "user_id", "type", "title", "body", "href", "data", "read_at", "created_at"],
+      merge: `INSERT INTO notifications (id, user_id, type, title, body, href, data, read_at, created_at)
+                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)
+                ON CONFLICT (id) DO UPDATE SET
+                  read_at = COALESCE(notifications.read_at, excluded.read_at)`,
+    },
+    {
+      table: "content_reports",
+      key: "id",
+      order: "created_at",
+      columns: ["id", "reporter_id", "target_type", "target_id", "reason", "details", "status", "created_at", "resolved_at"],
+      merge: `INSERT INTO content_reports (id, reporter_id, target_type, target_id, reason, details, status, created_at, resolved_at)
+                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)
+                ON CONFLICT (id) DO UPDATE SET
+                  status = CASE WHEN excluded.status != 'open' THEN excluded.status ELSE content_reports.status END,
+                  resolved_at = COALESCE(content_reports.resolved_at, excluded.resolved_at)`,
+    },
+    {
+      table: "question_attempts",
+      key: "id",
+      order: "created_at",
+      columns: ["id", "user_id", "question_id", "subject_id", "topic_id", "attempt_id", "selected_option_id", "is_correct", "context", "time_spent_ms", "created_at"],
+      merge: `INSERT OR IGNORE INTO question_attempts (id, user_id, question_id, subject_id, topic_id, attempt_id, selected_option_id, is_correct, context, time_spent_ms, created_at)
+                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)`,
+    },
+    {
       table: "room_participants",
       key: "id",
       order: "joined_at",

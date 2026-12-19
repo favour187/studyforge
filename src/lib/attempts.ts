@@ -366,6 +366,40 @@ export type SubmitResult = {
 };
 
 /** Mark the attempt, persist results, and write analytics rows. */
+
+/**
+ * During a D1 quota outage, attempt answers land in the Neon mirror; the
+ * marking/review queries join `attempt_answers` on the primary store, so
+ * unsynced mirror answers must be overlaid or the attempt would score 0.
+ * No-op once syncback has stamped the rows.
+ */
+async function coalesceMirrorAnswers(
+  attemptId: string,
+  rows: Array<{ question_id?: string; option_id: string | null; time_spent_ms: number | null }>,
+): Promise<void> {
+  try {
+    const { neonQuery, failoverWindowActive } = await import("@/lib/failover");
+    if (!(await failoverWindowActive())) return;
+    const mirror = await neonQuery<{ question_id: string; option_id: string | null; time_spent_ms: number | null }>(
+      `SELECT question_id, option_id, time_spent_ms FROM attempt_answers
+        WHERE attempt_id = $1 AND neon_synced_at IS NULL`,
+      [attemptId],
+    );
+    if (!mirror.length) return;
+    const byQuestion = new Map(mirror.map((m) => [m.question_id, m]));
+    for (const r of rows) {
+      const key = r.question_id ?? (r as { id?: string }).id;
+      const m = key ? byQuestion.get(key) : undefined;
+      if (m) {
+        r.option_id = m.option_id;
+        r.time_spent_ms = m.time_spent_ms;
+      }
+    }
+  } catch {
+    /* window probe or mirror read failed — primary-store answers stand */
+  }
+}
+
 export async function submitAttempt(
   userId: string,
   attemptId: string,
@@ -409,6 +443,8 @@ export async function submitAttempt(
         ORDER BY (SELECT CAST(je.key AS INTEGER) FROM json_each(?1) je WHERE je.value = q.id)`,
       [JSON.stringify(ids), attemptId],
     );
+
+    await coalesceMirrorAnswers(attemptId, qrows);
 
     let correct = 0;
     let incorrect = 0;
@@ -661,6 +697,26 @@ export async function loadReview(userId: string, attemptId: string) {
       ORDER BY (SELECT CAST(je.key AS INTEGER) FROM json_each(?1) je WHERE je.value = q.id), o.position`,
     [ids, attemptId],
   );
+
+  // Answers written during an outage live in the mirror until syncback —
+  // overlay them so the review shows what the student actually picked.
+  {
+    const picked = rows.map((r) => ({
+      question_id: r.id,
+      option_id: r.selected_option_id,
+      is_correct: r.is_correct,
+      time_spent_ms: null as number | null,
+    }));
+    await coalesceMirrorAnswers(attemptId, picked);
+    const byId = new Map(picked.map((p) => [p.question_id, p]));
+    for (const r of rows) {
+      const p = byId.get(r.id);
+      if (p) {
+        r.selected_option_id = p.option_id;
+        r.is_correct = p.is_correct as boolean | null;
+      }
+    }
+  }
 
   type ReviewItem = QuestionDto & {
     selectedOptionId: string | null;

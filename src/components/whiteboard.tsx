@@ -12,6 +12,7 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 import { sendRealtime } from "@/lib/realtime-client";
+import { erasureTargets } from "@/lib/wb-hittest";
 import type { PersistedWbOp, WbOp, WriteAccess } from "@/realtime/types";
 import {
   Pen,
@@ -72,6 +73,7 @@ export function Whiteboard({
   const [color, setColor] = React.useState(COLORS[1]);
   const [width, setWidth] = React.useState(WIDTHS[1]);
   const [textDraft, setTextDraft] = React.useState("");
+  const [textSize, setTextSize] = React.useState(18);
   const [pendingText, setPendingText] = React.useState<{ x: number; y: number } | null>(null);
   const [pendingImage, setPendingImage] = React.useState<{ x: number; y: number } | null>(null);
   const [imageUrl, setImageUrl] = React.useState("");
@@ -108,6 +110,12 @@ export function Whiteboard({
     }
     return ordered;
   }, [ops]);
+
+  /* ------------------------------------------------------------- eraser */
+
+  const ERASER_R = 18;
+  const eraserPosRef = React.useRef<{ x: number; y: number } | null>(null);
+  const erasedThisDrag = React.useRef(new Set<string>());
 
   /* ------------------------------------------------------------- rendering */
 
@@ -235,7 +243,21 @@ export function Whiteboard({
 
     for (const op of visibleOps) renderOp(op);
     if (activeStroke) renderOp(activeStroke, 0.9);
-  }, [visibleOps, activeStroke]);
+
+    // eraser: show exactly what the eraser circle will remove
+    if (tool === "eraser" && eraserPosRef.current) {
+      const p = eraserPosRef.current;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(px(p.x), py(p.y), ERASER_R, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(15,23,42,0.06)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(71,85,105,0.85)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }, [visibleOps, activeStroke, tool]);
 
   React.useEffect(() => {
     drawRef.current = draw;
@@ -279,6 +301,25 @@ export function Whiteboard({
 
   const draftRef = React.useRef<{ startX: number; startY: number; points: number[] } | null>(null);
 
+  function eraseAt(x: number, y: number) {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const rect = wrap.getBoundingClientRect();
+    const targets = erasureTargets(visibleOps, x, y, Math.max(1, rect.width), Math.max(1, rect.height), ERASER_R);
+    for (const id of targets) {
+      if (erasedThisDrag.current.has(id)) continue;
+      erasedThisDrag.current.add(id);
+      emit({ id: uid(), type: "delete", targetId: id, author: "" });
+    }
+  }
+
+  function trackEraserCursor(e: React.PointerEvent) {
+    // imperative canvas cursor — only ever called from pointer handlers
+    // eslint-disable-next-line react-hooks/immutability
+    eraserPosRef.current = pointerPos(e);
+    requestAnimationFrame(() => drawRef.current());
+  }
+
   function onPointerDown(e: React.PointerEvent) {
     if (!canEdit || e.button !== 0) return;
     const { x, y } = pointerPos(e);
@@ -296,44 +337,46 @@ export function Whiteboard({
     }
 
     setDrawing(true);
-    if (tool === "pen" || tool === "highlighter" || tool === "eraser") {
+    if (tool === "eraser") {
+      // a tap erases, not just a drag
+      erasedThisDrag.current.clear();
+      eraseAt(x, y);
+      eraserPosRef.current = { x, y };
+      return;
+    }
+    if (tool === "pen" || tool === "highlighter") {
       draftRef.current = { startX: x, startY: y, points: [x, y] };
-      if (tool !== "eraser") {
-        setActiveStroke({
-          id: uid(),
-          type: "stroke",
-          tool: tool === "highlighter" ? "highlighter" : "pen",
-          color,
-          width: tool === "highlighter" ? width * 2 : width,
-          points: [x, y],
-          author: "",
-        });
-      }
+      setActiveStroke({
+        id: uid(),
+        type: "stroke",
+        tool: tool === "highlighter" ? "highlighter" : "pen",
+        color,
+        width: tool === "highlighter" ? width * 2 : width,
+        points: [x, y],
+        author: "",
+      });
     } else {
       draftRef.current = { startX: x, startY: y, points: [x, y] };
     }
   }
 
   function onPointerMove(e: React.PointerEvent) {
-    if (!drawing || !draftRef.current) return;
+    if (tool === "eraser") trackEraserCursor(e);
+    if (!drawing) return;
     const { x, y } = pointerPos(e);
+
+    if (tool === "eraser") {
+      eraseAt(x, y);
+      return;
+    }
     const d = draftRef.current;
+    if (!d) return;
 
     if (tool === "pen" || tool === "highlighter") {
       d.points.push(x, y);
-      if (tool === "pen" || tool === "highlighter") {
-        setActiveStroke((prev) =>
-          prev && prev.type === "stroke" ? { ...prev, points: [...d.points] } : prev,
-        );
-      }
-    } else if (tool === "eraser") {
-      // Stroke eraser: drop any stroke whose points come near the pointer
-      const hit = visibleOps.find(
-        (op) =>
-          op.type === "stroke" &&
-          op.points.some((px, i) => i % 2 === 0 && Math.hypot((op.points[i] - x) * 1.6, (op.points[i + 1] ?? 0) - y) < 0.03),
+      setActiveStroke((prev) =>
+        prev && prev.type === "stroke" ? { ...prev, points: [...d.points] } : prev,
       );
-      if (hit) emit({ id: uid(), type: "delete", targetId: hit.id, author: "" });
     } else {
       // shape preview handled by activeStroke-like draft
       setActiveStroke({
@@ -405,7 +448,7 @@ export function Whiteboard({
         w: 0.4,
         text,
         color,
-        fontSize: 16,
+        fontSize: textSize,
         author: "",
       });
     }
@@ -450,26 +493,26 @@ export function Whiteboard({
   /* ------------------------------------------------------------------ UI */
 
   const tools: { id: Tool; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-    { id: "pen", label: "Pen", icon: Pen },
-    { id: "highlighter", label: "Highlighter", icon: Highlighter },
-    { id: "eraser", label: "Eraser", icon: Eraser },
+    { id: "pen", label: "Draw", icon: Pen },
+    { id: "text", label: "Type", icon: Type },
+    { id: "highlighter", label: "Highlight", icon: Highlighter },
+    { id: "eraser", label: "Erase", icon: Eraser },
     { id: "line", label: "Line", icon: Minus },
     { id: "arrow", label: "Arrow", icon: MoveUpRight },
-    { id: "rect", label: "Rectangle", icon: Square },
-    { id: "ellipse", label: "Ellipse", icon: Circle },
-    { id: "text", label: "Text", icon: Type },
+    { id: "rect", label: "Box", icon: Square },
+    { id: "ellipse", label: "Circle", icon: Circle },
     { id: "image", label: "Image", icon: ImageIcon },
   ];
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/*
-        Row 1 — the tools. Swipes sideways rather than wrapping, so the strip
-        keeps one predictable height on every screen and never eats the canvas.
-        Buttons are 36px so they are comfortably clickable with a mouse and
-        tappable with a thumb.
+        Row 1 — the tools. Wrapping (not scrolling) so every tool is always
+        reachable: nothing hides off the edge of a phone. Labels show from
+        sm up, where there is room; buttons are 44px tall, comfortably
+        tappable, with the active tool filled.
       */}
-      <div className="flex items-center gap-1 overflow-x-auto border-b border-line bg-surface px-2 py-1.5 scroll-thin">
+      <div className="flex flex-wrap items-center gap-1 border-b border-line bg-surface px-2 py-1.5">
         {tools.map((t) => {
           const Icon = t.icon;
           const active = tool === t.id;
@@ -486,21 +529,28 @@ export function Whiteboard({
               title={t.label}
               aria-label={t.label}
               className={cn(
-                "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-all active:scale-95",
+                "flex h-11 min-w-11 shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1.5 transition-all active:scale-95",
                 active
                   ? "bg-primary text-white shadow-card"
                   : "text-ink-muted hover:bg-canvas hover:text-ink",
               )}
             >
               <Icon className="h-[18px] w-[18px]" />
+              <span className={cn("text-[0.5625rem] font-medium leading-none", active && "text-white")}>
+                {t.label}
+              </span>
             </button>
           );
         })}
+      </div>
 
-        <span className="mx-1 h-5 w-px shrink-0 bg-line" aria-hidden />
-
-        {/* Colour + thickness live with the tools so one glance shows everything. */}
-        <div className="flex shrink-0 items-center gap-1.5 pr-1">
+      {/*
+        Row 2 — colours and stroke widths on the left, the actions people
+        reach for most (Maths, Undo, Clear) pinned right. Wraps on narrow
+        screens rather than hiding anything.
+      */}
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-line bg-surface px-2 py-1.5">
+        <div className="flex items-center gap-1.5">
           {COLORS.map((c) => (
             <button
               key={c}
@@ -509,14 +559,14 @@ export function Whiteboard({
               aria-label={`Colour ${c}`}
               aria-pressed={color === c}
               className={cn(
-                "h-6 w-6 shrink-0 rounded-full border-2 transition-transform active:scale-90",
+                "h-7 w-7 shrink-0 rounded-full border-2 transition-transform active:scale-90",
                 color === c ? "scale-110 border-ink" : "border-transparent",
               )}
               style={{ background: c }}
             />
           ))}
 
-          <span className="mx-1 h-5 w-px bg-line" aria-hidden />
+          <span className="mx-0.5 h-5 w-px bg-line" aria-hidden />
 
           {WIDTHS.map((w) => (
             <button
@@ -537,22 +587,7 @@ export function Whiteboard({
             </button>
           ))}
         </div>
-      </div>
 
-      {/*
-        Row 2 — actions, pinned right. Undo and Clear are the two buttons people
-        reach for most, so they never scroll out of view.
-      */}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-2 py-1.5">
-        <p className="truncate text-[0.6875rem] text-ink-muted" aria-live="polite">
-          {canEdit ? (
-            <>
-              Drawing as you — everyone in the room sees it live
-            </>
-          ) : (
-            "Viewing only"
-          )}
-        </p>
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
@@ -590,6 +625,7 @@ export function Whiteboard({
         </div>
       </div>
 
+
       {showMath && (
         <div className="flex flex-wrap gap-1 border-b border-line bg-secondary-soft px-3 py-2">
           {MATH_SYMBOLS.map((s) => (
@@ -617,13 +653,17 @@ export function Whiteboard({
         ref={wrapRef}
         className={cn(
           "relative min-h-[320px] flex-1 touch-none select-none bg-white",
-          tool === "text" ? "cursor-text" : tool === "eraser" ? "cursor-cell" : "cursor-crosshair",
+          tool === "text" ? "cursor-text" : tool === "eraser" ? "cursor-none" : "cursor-crosshair",
         )}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerLeave={() => {
           if (drawing) onPointerUp();
+          if (eraserPosRef.current) {
+            eraserPosRef.current = null;
+            requestAnimationFrame(() => drawRef.current());
+          }
         }}
       >
         <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
@@ -679,7 +719,7 @@ export function Whiteboard({
         {visibleOps.length === 0 && !drawing && canEdit && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
             <p className="rounded-card border border-dashed border-line-strong bg-white/80 px-5 py-3 text-center text-sm text-ink-muted">
-              Draw, write or paste a question — everyone sees it live.
+              Draw it, or hit Type and write it — everyone sees it live.
             </p>
           </div>
         )}
@@ -709,6 +749,31 @@ export function Whiteboard({
               placeholder="Type text, maths or a working… (Enter to place)"
               className="field resize-none text-sm"
             />
+            <div className="mt-1.5 flex items-center gap-1">
+              <span className="mr-0.5 text-[0.6875rem] text-ink-muted">Size</span>
+              {[
+                { s: 14, l: "S" },
+                { s: 18, l: "M" },
+                { s: 26, l: "L" },
+                { s: 36, l: "XL" },
+              ].map((o) => (
+                <button
+                  key={o.s}
+                  type="button"
+                  onClick={() => setTextSize(o.s)}
+                  aria-pressed={textSize === o.s}
+                  aria-label={`Text size ${o.l}`}
+                  className={cn(
+                    "h-7 min-w-7 rounded-lg border text-xs font-semibold transition-colors",
+                    textSize === o.s
+                      ? "border-primary bg-primary-soft text-primary"
+                      : "border-line text-ink-muted hover:bg-canvas",
+                  )}
+                >
+                  {o.l}
+                </button>
+              ))}
+            </div>
             <div className="mt-1.5 flex justify-end gap-1.5">
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPendingText(null)}>
                 Cancel

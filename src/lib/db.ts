@@ -37,7 +37,7 @@ interface Driver {
 let driver: Driver | null = null;
 
 /** D1 only accepts string/number/array-buffer/null — normalise everything. */
-function normalizeParams(params: unknown[]): unknown[] {
+export function normalizeParams(params: unknown[]): unknown[] {
   return params.map((p) => {
     if (p === undefined || p === null) return null;
     if (typeof p === "boolean") return p ? 1 : 0;
@@ -213,10 +213,10 @@ function d1Driver(db: D1Database): Driver {
   return {
     async all(sql, params) {
       const bound = normalizeParams(params) as never[];
-      const { allFailed, readIfEmpty, noteD1WriteSuccess, isPinnedToNeon, readOnNeon } = await import("./failover");
+      const { allFailed, readIfEmpty, noteD1WriteSuccess, writesPinnedToNeon, readOnNeon } = await import("./failover");
       // Pinned continuation: a write in this operation already failed over,
       // so the rest of its statements (updates + inserts) must follow it.
-      if (isPinnedToNeon() && /^\s*(insert|update|delete|replace)\b/i.test(sql)) {
+      if (writesPinnedToNeon() && /^\s*(insert|update|delete|replace)\b/i.test(sql)) {
         return readOnNeon(sql, params);
       }
       let rows: QueryResultRow[];
@@ -239,12 +239,12 @@ function d1Driver(db: D1Database): Driver {
     },
     async run(sql, params) {
       const bound = normalizeParams(params) as never[];
-      const { runFailed, noteD1WriteSuccess, isWriteForced, isPinnedToNeon, runOnNeon } = await import("./failover");
+      const { runFailed, noteD1WriteSuccess, writesPinnedToNeon, runOnNeon } = await import("./failover");
       if (/^\s*(insert|update|delete|replace)\b/i.test(sql)) {
-        // Pinned continuation of a failed-over operation.
-        if (isPinnedToNeon()) return runOnNeon(sql, params);
-        // Drill mode: pretend D1 is quota-blocked so writes exercise Neon.
-        if (isWriteForced()) return runFailed(sql, params, new Error("failover drill forced"));
+        // Outage pin (or a drill): the whole isolate writes to the mirror.
+        if (writesPinnedToNeon()) {
+          return runOnNeon(sql, params);
+        }
       }
       let res: { meta?: { changes?: number } };
       try {

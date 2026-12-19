@@ -81,6 +81,37 @@ if (numbered === `INSERT INTO room_messages (room_id, user_id, kind, body) VALUE
   console.log(`  FAIL  dollar renumbering: ${numbered}`);
 }
 
+// 10. Postgres can't type a param used only in IS NULL — must be cast
+check(
+  "IS NULL param cast",
+  `INSERT INTO attempt_answers (attempt_id, question_id, option_id, is_correct, time_spent_ms, answered_at)
+   VALUES (?,?,?,? ,?, CASE WHEN ? IS NULL THEN NULL ELSE datetime('now') END)
+   ON CONFLICT (attempt_id, question_id) DO UPDATE SET is_correct = EXCLUDED.is_correct`,
+  "$6::text IS NULL",
+  "to_char((now() at time zone 'utc'),'YYYY-MM-DD HH24:MI:SS')",
+  "EXCLUDED.is_correct",
+);
+
+// 11. rate_limits self-increment must be table-qualified for Postgres
+check(
+  "rate-limit upsert qualification",
+  `INSERT INTO rate_limits (bucket, bucket_key, window_start, hits) VALUES (?,?,?,1)
+   ON CONFLICT (bucket, bucket_key, window_start) DO UPDATE SET hits = hits + 1 RETURNING hits`,
+  "DO UPDATE SET hits = rate_limits.hits + 1",
+);
+
+
+// 12. CURRENT_DATE arithmetic must become text in Postgres
+check(
+  "CURRENT_DATE streak rollup",
+  `UPDATE profiles SET last_active_on = CURRENT_DATE,
+      streak_days = CASE WHEN last_active_on = CURRENT_DATE THEN streak_days
+        WHEN last_active_on = CURRENT_DATE - 1 THEN streak_days + 1 ELSE 1 END
+     WHERE user_id = ?`,
+  "to_char((now() at time zone 'utc'),'YYYY-MM-DD')",
+  "to_char((now() at time zone 'utc') - interval '1 day','YYYY-MM-DD')",
+);
+
 // 8. question marks inside string literals must NOT be touched
 const literal = toDollarPlaceholders(`SELECT * FROM room_messages WHERE body = 'what? really?' AND id = ?`);
 if (literal.includes("'what? really?'") && literal.includes("= $1") && !literal.includes("$2")) {

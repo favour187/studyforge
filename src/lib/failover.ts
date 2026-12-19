@@ -14,16 +14,38 @@
  * (a `YOUR_*` placeholder counts as unset), so deploying this changes
  * nothing until the mirror is wired up.
  */
-import { query as d1Query, queryOne as d1QueryOne, revive, getBoundEnv, type QueryResultRow } from "./db";
+import { query as d1Query, queryOne as d1QueryOne, revive, getBoundEnv, normalizeParams, type QueryResultRow } from "./db";
 
 /* ------------------------------------------------------------------- env */
 
 const PLACEHOLDER_RE = /^YOUR_[A-Z0-9_]+$/;
 
+/**
+ * Env resolution that works in every scope, in this order:
+ *   1. `bindRuntimeEnv` (DO / scheduled — no request scope exists there)
+ *   2. the OpenNext request-scope env, captured once per isolate
+ *   3. `process.env` (Node scripts, `next dev`; OpenNext also mirrors the
+ *      Worker env there once initialised)
+ */
+let cfEnvCache: Record<string, unknown> | null = null;
+
+async function ensureFailoverEnv(): Promise<void> {
+  if (cfEnvCache !== null) return;
+  try {
+    const mod = (await import("@opennextjs/cloudflare")) as unknown as {
+      getCloudflareContext?: () => { env?: Record<string, unknown> };
+    };
+    cfEnvCache = mod?.getCloudflareContext?.()?.env ?? {};
+  } catch {
+    cfEnvCache = {};
+  }
+}
+
 function envValue(key: string): string | undefined {
   const bound = getBoundEnv()?.[key];
   if (typeof bound === "string" && bound) return bound;
-  // Node (scripts, `next dev`) has no bound env — fall back to process.env.
+  const cf = cfEnvCache?.[key];
+  if (typeof cf === "string" && cf) return cf;
   const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
   return proc?.env?.[key];
 }
@@ -59,13 +81,20 @@ export function isD1QuotaError(err: unknown): boolean {
 let missRetryUntil = 0;
 let pendingWrites = 0;
 let lastQuotaFailure = 0;
+/** While set, every write in this isolate goes straight to the mirror. */
+let writePinUntil = 0;
 
 function markQuotaFailure(): void {
   lastQuotaFailure = Date.now();
   // After an outage ends, sessions/users/messages created during it still
-  // live only in Neon until syncback lands. Keep coalescing lookups for a
+  // live only in Neon until syncback lands. Keep coalescing reads for a
   // generous window so nobody is logged out or invisible in that gap.
   missRetryUntil = Date.now() + 26 * 3600_000;
+  // Writes stay on the mirror for 10 minutes at a time: long enough that a
+  // whole operation (parent + children, e.g. an attempt and its answers)
+  // lands in ONE store even while D1 enforcement is intermittent, short
+  // enough to self-heal within minutes of D1 really recovering.
+  writePinUntil = Date.now() + 10 * 60_000;
   windowCacheUntil = missRetryUntil;
   // Publish the window so OTHER isolates (the Durable Object, other Worker
   // instances) know an outage is on without having to fail a write first.
@@ -156,6 +185,7 @@ async function runLazySyncback(): Promise<void> {
 export function clearPendingWrites(): void {
   pendingWrites = 0;
   lastQuotaFailure = 0;
+  writePinUntil = 0;
   windowCacheUntil = 0;
   windowCacheActive = false;
   windowCacheCheckedAt = Date.now();
@@ -195,6 +225,7 @@ export async function neonQuery<T extends QueryResultRow = QueryResultRow>(
   sql: string,
   params: unknown[] = [],
 ): Promise<T[]> {
+  await ensureFailoverEnv();
   const rows = await neonExec(sql, params);
   return rows.map((r) => revive(r)) as T[];
 }
@@ -234,6 +265,23 @@ export function translateSqlForNeon(input: string): string {
   // datetime('now') / date('now')
   s = s.replace(/datetime\(\s*'now'\s*\)/gi, TS);
   s = s.replace(/date\(\s*'now'\s*\)/gi, `to_char((now() at time zone 'utc'),'YYYY-MM-DD')`);
+
+  // CURRENT_DATE (and its SQLite arithmetic) is a Postgres `date`, which
+  // cannot be compared to our text columns — emit the same text format.
+  s = s.replace(/CURRENT_DATE\s*-\s*(\d+)/gi, "to_char((now() at time zone 'utc') - interval '$1 day','YYYY-MM-DD')");
+  s = s.replace(/CURRENT_DATE\s*\+\s*(\d+)/gi, "to_char((now() at time zone 'utc') + interval '$1 day','YYYY-MM-DD')");
+  s = s.replace(/CURRENT_DATE/gi, "to_char((now() at time zone 'utc'),'YYYY-MM-DD')");
+  s = s.replace(/CURRENT_TIMESTAMP/gi, TS);
+
+  // Postgres ON CONFLICT DO UPDATE cannot read an unqualified column that
+  // also exists on EXCLUDED — table-qualify the self-increment.
+  s = s.replace(/DO UPDATE SET hits = hits \+ 1/g, "DO UPDATE SET hits = rate_limits.hits + 1");
+
+  // Postgres cannot infer the type of a parameter used only in an IS NULL
+  // test (`CASE WHEN ?3 IS NULL …`), and numbered placeholders may be
+  // renumbered by the driver — so cast every `? IS [NOT] NULL` explicitly.
+  s = s.replace(/\?\s+IS\s+NOT\s+NULL/gi, "?::text IS NOT NULL");
+  s = s.replace(/\?\s+IS\s+NULL/gi, "?::text IS NULL");
 
   s = translateStrftime(s);
   return s;
@@ -364,36 +412,28 @@ export function toDollarPlaceholders(sql: string): string {
  * (anonymous `?`, params ordered positionally) so a single pass suffices.
  */
 function prepareForNeon(sql: string, params: unknown[]): { sql: string; params: unknown[] } {
-  return { sql: toDollarPlaceholders(translateSqlForNeon(sql)), params };
+  // booleans → 1/0, Dates → SQLite text form, objects → JSON, exactly as
+  // the D1 binding layer does — Postgres must see the same value shapes.
+  return { sql: toDollarPlaceholders(translateSqlForNeon(sql)), params: normalizeParams(params) };
 }
 
 /* ------------------------------------------------- store pinning (tx safety) */
 
 /**
- * A multi-statement operation (the whiteboard persist chain: upsert doc →
- * bump seq → insert event) must land in ONE store. If its first write
- * fails over to Neon, the remaining writes must follow even when D1 is
- * intermittently accepting writes again — otherwise statement 2 references
- * a doc id that only exists in the other store (FOREIGN KEY failures,
- * dropped strokes). The pin lives at most 5 seconds and is cleared at
- * WebSocket-message boundaries, so it never leaks across requests.
+ * While an outage is on, ALL writes in this isolate go straight to the
+ * mirror — not just the ones that happened to fail. D1's quota enforcement
+ * is intermittent near the boundary, and a write that lands in D1 while its
+ * parent row lives in Neon is a FOREIGN KEY failure (lost answers, lost
+ * strokes). Pinning the whole isolate to one store for the outage removes
+ * mixed-store writes entirely; the pin expires after 10 minutes without a
+ * quota failure, so D1 is re-tried and the app self-heals within minutes
+ * of a real recovery (syncback then lands the buffer via the lazy trigger).
  */
-let pinUntil = 0;
-
-function pinNeon(): void {
-  pinUntil = Date.now() + 5_000;
+export function writesPinnedToNeon(): boolean {
+  return isNeonConfigured() && !syncbackMode && (isWriteForced() || Date.now() < writePinUntil);
 }
 
-export function unpinNeon(): void {
-  pinUntil = 0;
-}
-
-/** True while the current operation's writes are pinned to the mirror. */
-export function isPinnedToNeon(): boolean {
-  return pinUntil > Date.now();
-}
-
-/** Write straight to Neon (pinned continuation — no D1 attempt). */
+/** Write straight to Neon (pinned — no D1 attempt). */
 export async function runOnNeon(sql: string, params: unknown[]): Promise<{ changes: number }> {
   try {
     const prepared = prepareForNeon(sql, params);
@@ -427,7 +467,17 @@ export async function readOnNeon(sql: string, params: unknown[]): Promise<QueryR
  */
 export async function runFailed(sql: string, params: unknown[], originalError: unknown): Promise<{ changes: number }> {
   if (!isNeonConfigured() || syncbackMode) throw originalError;
-  if (!isWriteForced() && !isD1QuotaError(originalError)) throw originalError;
+  if (!isWriteForced() && !isD1QuotaError(originalError)) {
+    // D1 accepted the connection but rejected the row. During an active
+    // failover window a FOREIGN KEY miss almost always means the parent row
+    // lives in the mirror (created mid-outage) — write to Neon instead of
+    // failing the request. Outside a window it is a genuine bug: rethrow.
+    const isFk = /FOREIGN KEY constraint/i.test(
+      originalError instanceof Error ? originalError.message : String(originalError),
+    );
+    if (!(isFk && (await failoverWindowActive()))) throw originalError;
+    console.warn("[failover] D1 foreign-key miss during failover window — writing to the mirror");
+  }
   markQuotaFailure();
   try {
     const prepared = prepareForNeon(sql, params);
@@ -437,7 +487,6 @@ export async function runFailed(sql: string, params: unknown[], originalError: u
     }
     const rows = await neonExec(finalSql, prepared.params);
     pendingWrites += 1;
-    pinNeon();
     return { changes: rows.length };
   } catch (err) {
     console.error(`[failover] neon write failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -459,7 +508,6 @@ export async function allFailed(sql: string, params: unknown[], originalError: u
     const rows = await neonExec(prepared.sql, prepared.params);
     if (isWriteStatement(prepared.sql)) {
       pendingWrites += 1;
-      pinNeon();
     }
     return rows.map((r) => revive(r));
   } catch (err) {
@@ -469,7 +517,7 @@ export async function allFailed(sql: string, params: unknown[], originalError: u
 }
 
 const HOT_TABLES =
-  /\b(from|join|into|update|replace\s+into)\s+(users|profiles|sessions|password_reset_tokens|room_participants|room_messages|whiteboard_documents|whiteboard_events|exam_attempts|attempt_answers|rate_limits)\b/i;
+  /\b(from|join|into|update|replace\s+into)\s+(users|profiles|sessions|password_reset_tokens|study_rooms|room_participants|room_messages|whiteboard_documents|whiteboard_events|exam_attempts|attempt_answers|question_attempts|rate_limits|communities|community_members|community_posts|post_comments|post_reactions|follows|bookmarks|ai_conversations|ai_messages|ai_insights|study_plans|plan_tasks|study_sessions|reminders|notifications|content_reports)\b/i;
 
 /**
  * A D1 read returned zero rows during a failover window. If the statement
@@ -498,6 +546,15 @@ export async function readIfEmpty(sql: string, params: unknown[]): Promise<Query
  */
 export async function lookupSessionUserRow(tokenHash: string): Promise<QueryResultRow | null> {
   if (!isNeonConfigured()) return null;
+  await ensureFailoverEnv();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const row = await lookupSessionUserRowOnce(tokenHash);
+    if (row) return row;
+  }
+  return null;
+}
+
+async function lookupSessionUserRowOnce(tokenHash: string): Promise<QueryResultRow | null> {
   try {
     const sess = await neonExec(
       "SELECT id, user_id, expires_at, revoked_at FROM sessions WHERE token_hash = $1",
@@ -520,7 +577,10 @@ export async function lookupSessionUserRow(tokenHash: string): Promise<QueryResu
       );
       u = nu[0] ?? null;
     }
-    if (!u || u.status !== "active") return null;
+    if (!u || u.status !== "active") {
+      console.error("[failover] session lookup: user missing or inactive");
+      return null;
+    }
 
     return {
       id: s.id,
@@ -536,7 +596,8 @@ export async function lookupSessionUserRow(tokenHash: string): Promise<QueryResu
       exam_track: u.exam_track ?? null,
       timezone: u.timezone ?? "Africa/Lagos",
     };
-  } catch {
+  } catch (err) {
+    console.error("[failover] session lookup failed:", err instanceof Error ? err.message : String(err));
     return null;
   }
 }
