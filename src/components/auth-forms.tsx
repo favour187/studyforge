@@ -54,7 +54,7 @@ function BrandPanel() {
   );
 }
 
-function PasswordInput({
+export function PasswordInput({
   id,
   ...props
 }: React.InputHTMLAttributes<HTMLInputElement> & { id: string }) {
@@ -155,6 +155,15 @@ export function LoginForm() {
               onChange={(e) => setPassword(e.target.value)}
             />
           </Field>
+
+          <div className="-mt-1 text-right">
+            <Link
+              href={`/forgot-password?email=${encodeURIComponent(email)}`}
+              className="text-sm font-medium text-primary hover:underline"
+            >
+              Forgot password?
+            </Link>
+          </div>
 
           <Button type="submit" loading={loading} className="w-full" size="lg">
             Log in
@@ -292,6 +301,220 @@ export function RegisterForm() {
             Log in
           </Link>
         </p>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ forgot */
+
+export function ForgotPasswordForm({ initialEmail = "" }: { initialEmail?: string }) {
+  const [email, setEmail] = React.useState(initialEmail);
+  const [status, setStatus] = React.useState<"idle" | "sent" | "unconfigured">("idle");
+  const [error, setError] = React.useState<string | null>(null);
+  const [loading, setLoading] = React.useState(false);
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (!email.includes("@")) {
+      setError("Enter a valid email address.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch("/api/auth/forgot", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error ?? "Could not start the reset. Please try again.");
+        setLoading(false);
+        return;
+      }
+      setStatus(data.configured === false ? "unconfigured" : "sent");
+    } catch {
+      setError("Network problem — check your connection and try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <AuthShell
+      title={status === "idle" ? "Reset your password" : "Check your email"}
+      subtitle={
+        status === "idle"
+          ? "Enter the address you sign up with and we will send a link to set a new password."
+          : status === "sent"
+            ? `If ${email} has an account, a reset link is on its way.`
+            : "The link could not be sent because email sending is not configured on this deployment yet."
+      }
+      backHref="/login"
+      backLabel="Back to log in"
+    >
+      {status === "idle" ? (
+        <form onSubmit={onSubmit} className="space-y-4" noValidate>
+          {error ? <Alert onDismiss={() => setError(null)}>{error}</Alert> : null}
+          <Field label="Email address" htmlFor="femail">
+            <Input
+              id="femail"
+              type="email"
+              name="email"
+              autoComplete="email"
+              inputMode="email"
+              placeholder="you@example.com"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </Field>
+          <Button type="submit" loading={loading} className="w-full" size="lg">
+            Send reset link
+            {!loading && <ArrowRight className="h-4 w-4" aria-hidden />}
+          </Button>
+        </form>
+      ) : status === "unconfigured" ? (
+        <Alert tone="warning">
+          Email sending needs a <code>RESEND_API_KEY</code> before this works. Until it is set,
+          password resets cannot be delivered.
+        </Alert>
+      ) : (
+        <div className="space-y-4">
+          <Alert tone="success">
+            Open the link in that email to choose a new password. It expires in 30 minutes.
+          </Alert>
+          <p className="text-sm text-ink-muted">
+            Nothing after a few minutes? Check your spam folder, or{" "}
+            <button
+              type="button"
+              onClick={() => setStatus("idle")}
+              className="font-medium text-primary hover:underline"
+            >
+              try another address
+            </button>
+            .
+          </p>
+        </div>
+      )}
+    </AuthShell>
+  );
+}
+
+/* ------------------------------------------------------------------- reset */
+
+export function ResetPasswordForm({ token }: { token: string }) {
+  const router = useRouter();
+  const [password, setPassword] = React.useState("");
+  const [confirm, setConfirm] = React.useState("");
+  const [error, setError] = React.useState<string | null>(null);
+  const [loading, setLoading] = React.useState(false);
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters.");
+      return;
+    }
+    if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
+      setError("Include at least one letter and one number.");
+      return;
+    }
+    if (password !== confirm) {
+      setError("Both passwords must match.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch("/api/auth/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, password }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error ?? "Could not reset your password. Request a new link.");
+        setLoading(false);
+        return;
+      }
+      router.replace("/dashboard");
+      router.refresh();
+    } catch {
+      setError("Network problem — check your connection and try again.");
+      setLoading(false);
+    }
+  }
+
+  return (
+    <AuthShell
+      title="Choose a new password"
+      subtitle="Your old password stops working everywhere once this is saved."
+      backHref="/login"
+      backLabel="Back to log in"
+    >
+      <form onSubmit={onSubmit} className="space-y-4" noValidate>
+        {error ? <Alert onDismiss={() => setError(null)}>{error}</Alert> : null}
+        <Field label="New password" htmlFor="np">
+          <PasswordInput
+            id="np"
+            name="new-password"
+            autoComplete="new-password"
+            placeholder="••••••••"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </Field>
+        <Field label="Confirm new password" htmlFor="cp">
+          <PasswordInput
+            id="cp"
+            name="confirm-password"
+            autoComplete="new-password"
+            placeholder="••••••••"
+            required
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+          />
+        </Field>
+        <p className="text-xs text-ink-muted">At least 8 characters, with a letter and a number.</p>
+        <Button type="submit" loading={loading} className="w-full" size="lg">
+          Set new password
+          {!loading && <ArrowRight className="h-4 w-4" aria-hidden />}
+        </Button>
+      </form>
+    </AuthShell>
+  );
+}
+
+/** Shared frame for the password-recovery screens. */
+function AuthShell({
+  title,
+  subtitle,
+  backHref,
+  backLabel,
+  children,
+}: {
+  title: string;
+  subtitle: string;
+  backHref: string;
+  backLabel: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="grid gap-8 lg:grid-cols-[1fr_1.1fr] lg:items-center">
+      <BrandPanel />
+      <div className="mx-auto w-full max-w-md">
+        <div className="mb-7">
+          <Link href={backHref} className="text-sm font-medium text-ink-muted hover:text-ink">
+            ← {backLabel}
+          </Link>
+          <h1 className="mt-4 text-2xl font-semibold">{title}</h1>
+          <p className="mt-1.5 text-sm text-ink-muted">{subtitle}</p>
+        </div>
+        {children}
       </div>
     </div>
   );

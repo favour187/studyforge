@@ -12,6 +12,14 @@ export const EXAM_TRACKS = [
   "OTHER",
 ] as const;
 
+/** The one password rule every entry point obeys. */
+export const passwordSchema = z
+  .string()
+  .min(8, "Password must be at least 8 characters")
+  .max(128, "Password is too long")
+  .regex(/[A-Za-z]/, "Include at least one letter")
+  .regex(/[0-9]/, "Include at least one number");
+
 export const registerSchema = z.object({
   email: z
     .string()
@@ -20,12 +28,7 @@ export const registerSchema = z.object({
     .max(254, "Email is too long")
     .email("Enter a valid email address")
     .transform((v) => v.toLowerCase()),
-  password: z
-    .string()
-    .min(8, "Password must be at least 8 characters")
-    .max(128, "Password is too long")
-    .regex(/[A-Za-z]/, "Include at least one letter")
-    .regex(/[0-9]/, "Include at least one number"),
+  password: passwordSchema,
   displayName: z
     .string()
     .trim()
@@ -68,12 +71,24 @@ export const profileUpdateSchema = z.object({
 
 export const passwordChangeSchema = z.object({
   currentPassword: z.string().min(1, "Enter your current password"),
-  newPassword: z
+  newPassword: passwordSchema,
+});
+
+/** Step 1 of the reset flow: which account should we mail a link to? */
+export const forgotPasswordSchema = z.object({
+  email: z
     .string()
-    .min(8, "Password must be at least 8 characters")
-    .max(128)
-    .regex(/[A-Za-z]/, "Include at least one letter")
-    .regex(/[0-9]/, "Include at least one number"),
+    .trim()
+    .min(1, "Enter your email")
+    .max(254, "Email is too long")
+    .email("Enter a valid email address")
+    .transform((v) => v.toLowerCase()),
+});
+
+/** Step 2: the emailed token plus the new password. */
+export const resetPasswordSchema = z.object({
+  token: z.string().trim().min(20, "This reset link is not valid").max(200),
+  password: passwordSchema,
 });
 
 export const roomCreateSchema = z.object({
