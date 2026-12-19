@@ -45,6 +45,11 @@ interface SocketMeta {
 
 interface RealtimeEnv {
   DB?: unknown;
+  /** Neon failover connection string — mirrored writes during D1 quota outages. */
+  NEON_URL?: string;
+  /** Drill switch: forces D1 writes onto Neon without waiting for quota. */
+  FAILOVER_FORCE?: string;
+  [key: string]: unknown;
 }
 
 declare const WebSocketPair: new () => { 0: unknown; 1: unknown };
@@ -72,7 +77,7 @@ export class Realtime {
     }
 
     // D1 lives on the DO's own env, not in an OpenNext request scope.
-    bindRuntimeEnv(this.env as { DB?: never });
+    bindRuntimeEnv(this.env);
 
     const cookie = request.headers.get("Cookie") ?? "";
     const token = /(?:^|;\s*)sf_session=([^;\s]+)/.exec(cookie)?.[1] ?? null;
@@ -102,7 +107,7 @@ export class Realtime {
   }
 
   async webSocketMessage(ws: HibernatableSocket, message: string | ArrayBuffer): Promise<void> {
-    bindRuntimeEnv(this.env as { DB?: never });
+    bindRuntimeEnv(this.env);
     const conn = this.connFor(ws);
     if (!conn) return;
 

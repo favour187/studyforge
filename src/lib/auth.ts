@@ -8,6 +8,7 @@ import { randomBytes, scrypt as scryptCb, timingSafeEqual, createHash } from "no
 import { cookies, headers } from "next/headers";
 import { cache } from "react";
 import { query, queryOne } from "./db";
+import { lookupSessionUserRow } from "./failover";
 import { env, isProd } from "./env";
 
 // node:crypto's scrypt has overloads that break promisify's inference
@@ -114,16 +115,20 @@ type SessionRow = {
 
 export async function getUserByToken(token: string): Promise<AuthUser | null> {
   if (!token) return null;
-  const row = await queryOne<SessionRow>(
-    `SELECT s.id, s.user_id, s.expires_at, s.revoked_at,
-            u.email, u.role, u.status,
-            p.display_name, p.avatar_url, p.onboarded, p.exam_track, p.timezone
-       FROM sessions s
-       JOIN users u ON u.id = s.user_id
-       LEFT JOIN profiles p ON p.user_id = u.id
-      WHERE s.token_hash = ?1`,
-    [hashToken(token)],
-  );
+  const tokenHash = hashToken(token);
+  // D1 first. If the session was created during a D1 quota outage it lives
+  // only in the Neon mirror until syncback lands — compose it from there.
+  const row =
+    (await queryOne<SessionRow>(
+      `SELECT s.id, s.user_id, s.expires_at, s.revoked_at,
+              u.email, u.role, u.status,
+              p.display_name, p.avatar_url, p.onboarded, p.exam_track, p.timezone
+         FROM sessions s
+         JOIN users u ON u.id = s.user_id
+         LEFT JOIN profiles p ON p.user_id = u.id
+        WHERE s.token_hash = ?1`,
+      [tokenHash],
+    )) ?? ((await lookupSessionUserRow(tokenHash)) as unknown as SessionRow | null);
   if (!row) return null;
   if (row.revoked_at || row.expires_at.getTime() < Date.now()) return null;
   if (row.status !== "active") return null;

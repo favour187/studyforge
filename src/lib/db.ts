@@ -71,7 +71,7 @@ const DATETIME_RE = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2}(?:\.\d+)?)(Z|[+-
  *   boolean    -> true/false
  * DATE columns (`start_date`, `scheduled_date` …) intentionally stay strings.
  */
-function revive(row: QueryResultRow): QueryResultRow {
+export function revive(row: QueryResultRow): QueryResultRow {
   for (const key of Object.keys(row)) {
     const v = row[key];
 
@@ -181,11 +181,20 @@ interface D1Database {
 /**
  * A Durable Object (and any other Worker entrypoint) does not run inside an
  * OpenNext request scope, so `getCloudflareContext()` is unavailable there.
- * Binding the env explicitly lets that entrypoint hand us its own `DB`.
+ * Binding the env explicitly lets that entrypoint hand us its own `DB` —
+ * and the same env carries `NEON_URL` for the quota failover layer.
  */
 let boundD1: D1Database | null = null;
-export function bindRuntimeEnv(env: { DB?: D1Database } | undefined | null): void {
-  boundD1 = env?.DB ?? null;
+let boundEnv: Record<string, unknown> | null = null;
+
+export function bindRuntimeEnv(env: ({ DB?: unknown } & Record<string, unknown>) | undefined | null): void {
+  boundD1 = (env?.DB as D1Database | undefined | null) ?? null;
+  boundEnv = (env as Record<string, unknown> | undefined | null) ?? null;
+}
+
+/** The env most recently bound by a Worker entrypoint (DO / scheduled). */
+export function getBoundEnv(): Record<string, unknown> | null {
+  return boundEnv;
 }
 
 async function getD1(): Promise<D1Database | null> {
@@ -203,11 +212,43 @@ async function getD1(): Promise<D1Database | null> {
 function d1Driver(db: D1Database): Driver {
   return {
     async all(sql, params) {
-      const res = await db.prepare(sql).bind(...(normalizeParams(params) as never[])).all();
-      return (res.results ?? []).map(revive);
+      const bound = normalizeParams(params) as never[];
+      let rows: QueryResultRow[];
+      try {
+        const res = await db.prepare(sql).bind(...bound).all();
+        rows = (res.results ?? []).map(revive);
+      } catch (err) {
+        // Read quota exhausted (or the drill is on): serve what Neon has.
+        const { allFailed } = await import("./failover");
+        return allFailed(sql, params, err);
+      }
+      if (rows.length === 0) {
+        // A mirrored row may live in Neon (written during an outage).
+        const { readIfEmpty } = await import("./failover");
+        const extra = await readIfEmpty(sql, params);
+        if (extra) return extra;
+      }
+      if (/^\s*(insert|update|delete)\b/i.test(sql)) {
+        const { noteD1WriteSuccess } = await import("./failover");
+        noteD1WriteSuccess();
+      }
+      return rows;
     },
     async run(sql, params) {
-      const res = await db.prepare(sql).bind(...(normalizeParams(params) as never[])).run();
+      const bound = normalizeParams(params) as never[];
+      const { runFailed, noteD1WriteSuccess, isWriteForced } = await import("./failover");
+      // Drill mode: pretend D1 is quota-blocked so writes exercise Neon.
+      if (/^\s*(insert|update|delete|replace)\b/i.test(sql) && isWriteForced()) {
+        return runFailed(sql, params, new Error("failover drill forced"));
+      }
+      let res: { meta?: { changes?: number } };
+      try {
+        res = await db.prepare(sql).bind(...bound).run();
+      } catch (err) {
+        // Write quota exhausted: buffer the write in Neon, or surface err.
+        return runFailed(sql, params, err);
+      }
+      noteD1WriteSuccess();
       return { changes: res.meta?.changes ?? 0 };
     },
     async exec(sql) {

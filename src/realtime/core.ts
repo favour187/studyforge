@@ -13,6 +13,7 @@
  */
 import { query, queryOne, withTransaction } from "@/lib/db";
 import { getUserByToken } from "@/lib/auth";
+import { loadNeonRoomExtras } from "@/lib/failover";
 import type {
   ClientMessage,
   Participant,
@@ -79,7 +80,7 @@ export async function loadRoomState(roomId: string, userId: string): Promise<Roo
     return null;
   }
 
-  const [participants, messages, ops, focused] = await Promise.all([
+  const stateTuple = await Promise.all([
     query<{
       user_id: string;
       display_name: string;
@@ -131,8 +132,47 @@ export async function loadRoomState(roomId: string, userId: string): Promise<Roo
           ])
       : Promise.resolve(null),
   ]);
+  let participants = stateTuple[0];
+  let messages = stateTuple[1];
+  let ops = stateTuple[2];
+  const focused = stateTuple[3];
 
   const online = new Map<string, boolean>();
+
+  // Rows written to the Neon mirror during a D1 quota outage: merge them in
+  // so a DO restart (or a fresh subscriber) still sees the outage's people,
+  // chat and strokes. Synced rows are excluded, so nothing double-replays
+  // after syncback lands.
+  {
+    const extras = await loadNeonRoomExtras(roomId);
+    if (extras) {
+      const byUser = new Map(participants.map((p) => [p.user_id, p]));
+      for (const p of extras.participants) {
+        byUser.set(p.user_id, {
+          user_id: p.user_id,
+          display_name: p.display_name ?? "Member",
+          avatar_url: p.avatar_url,
+          role: p.role as Participant["role"],
+          write_access: p.write_access as Participant["writeAccess"],
+          joined_at: p.joined_at,
+        });
+      }
+      participants = [...byUser.values()].sort((a, b) => a.joined_at.getTime() - b.joined_at.getTime());
+
+      messages = [...messages, ...extras.messages.map((m) => ({
+        ...m,
+        kind: m.kind as RoomMessage["kind"],
+        payload: (m.payload ?? {}) as Record<string, unknown>,
+      }))]
+        .sort((a, b) => b.created_at.getTime() - a.created_at.getTime())
+        .slice(0, 60);
+
+      ops = [...ops, ...extras.events.map((e) => ({
+        ...e,
+        payload: (e.payload ?? {}) as Record<string, unknown>,
+      }))].sort((a, b) => a.created_at.getTime() - b.created_at.getTime()).slice(-3000);
+    }
+  }
 
   // Focused question options
   let focusedQuestion: RoomState["focusedQuestion"] = null;
@@ -510,10 +550,15 @@ export async function handleMessage(
       // `requested` is sticky so a refresh doesn't lose the queue position,
       // but we only announce the first time to keep chat readable.
       const firstAsk = me.write_access !== "requested";
-      await query(`UPDATE room_participants SET write_access = 'requested' WHERE room_id = ?1 AND user_id = ?2`, [
-        raw.room,
-        conn.userId,
-      ]);
+      // Upsert (not bare UPDATE) so the change survives whichever store
+      // holds the row: during a D1 quota outage this lands in Neon, and a
+      // bare UPDATE there would silently miss a D1-resident participant.
+      await query(
+        `INSERT INTO room_participants (room_id, user_id, role, status, write_access, joined_at)
+         VALUES (?1, ?2, 'participant', 'active', 'requested', datetime('now'))
+         ON CONFLICT (room_id, user_id) DO UPDATE SET write_access = excluded.write_access`,
+        [raw.room, conn.userId],
+      );
 
       if (firstAsk) {
         await query(`INSERT INTO room_messages (room_id, user_id, kind, body) VALUES (?1,?2,'system',?3)`, [
@@ -569,11 +614,12 @@ export async function handleMessage(
         return;
       }
 
-      await query(`UPDATE room_participants SET write_access = ?3 WHERE room_id = ?1 AND user_id = ?2`, [
-        raw.room,
-        target,
-        raw.access,
-      ]);
+      await query(
+        `INSERT INTO room_participants (room_id, user_id, role, status, write_access, joined_at)
+         VALUES (?1, ?2, 'participant', 'active', ?3, datetime('now'))
+         ON CONFLICT (room_id, user_id) DO UPDATE SET write_access = excluded.write_access`,
+        [raw.room, target, raw.access],
+      );
 
       const name = targetRow.display_name ?? "A member";
       await query(`INSERT INTO room_messages (room_id, user_id, kind, body) VALUES (?1,?2,'system',?3)`, [

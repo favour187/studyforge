@@ -59,6 +59,11 @@
     { "pattern": "studyforge.xyz", "custom_domain": true },
     { "pattern": "www.studyforge.xyz", "custom_domain": true }
   ],
+  // 00:13 UTC daily — soon after the D1 free-tier quota resets: sync the
+  // Neon failover buffer back into D1 (no-op when nothing is buffered).
+  "triggers": {
+    "crons": ["13 0 * * *"]
+  },
   "observability": {
     "enabled": true
   },

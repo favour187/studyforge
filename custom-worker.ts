@@ -9,6 +9,7 @@
  */
 import worker from "./.open-next/worker.js";
 import { Realtime } from "./src/realtime/do";
+import { bindRuntimeEnv } from "./src/lib/db";
 
 export { Realtime };
 
@@ -35,5 +36,22 @@ export default {
       fetch(req: Request, e: WorkerEnv, c: unknown): Promise<Response>;
     };
     return handler.fetch(request, env, ctx);
+  },
+
+  /**
+   * Daily at 00:13 UTC — just after the D1 free-tier quota resets. Pours the
+   * Neon failover buffer (rows written during yesterday's quota outage, if
+   * any) back into D1. A no-op when there is nothing buffered; the lazy
+   * trigger in db.ts covers the same job if traffic returns first.
+   */
+  async scheduled(event: { cron?: string }, env: WorkerEnv, ctx: unknown): Promise<void> {
+    bindRuntimeEnv(env);
+    const { runSyncback } = await import("./src/lib/syncback");
+    const task = runSyncback(`cron:${event.cron ?? "unknown"}`).catch((err) => {
+      console.error("[syncback] cron failed:", err);
+    });
+    const waitUntil = (ctx as { waitUntil?: (p: Promise<unknown>) => void } | null)?.waitUntil;
+    if (waitUntil) waitUntil(task);
+    else await task;
   },
 };
