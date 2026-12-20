@@ -74,6 +74,7 @@ export function Whiteboard({
   const [width, setWidth] = React.useState(WIDTHS[1]);
   const [textDraft, setTextDraft] = React.useState("");
   const [textSize, setTextSize] = React.useState(18);
+  const textAreaRef = React.useRef<HTMLTextAreaElement>(null);
   const [pendingText, setPendingText] = React.useState<{ x: number; y: number } | null>(null);
   const [pendingImage, setPendingImage] = React.useState<{ x: number; y: number } | null>(null);
   const [imageUrl, setImageUrl] = React.useState("");
@@ -92,23 +93,22 @@ export function Whiteboard({
   }, [initialOps]);
 
   const visibleOps = React.useMemo(() => {
+    // Two passes, deliberately: a `delete` arrives AFTER the element it
+    // removes, so a single forward walk would check `deleted` before the
+    // delete has been seen and resurrect erased strokes on every replay.
     const deleted = new Set<string>();
-    const clearedBefore = new Set<number>();
-    const ordered: PersistedWbOp[] = [];
+    let lastClearSeq = Number.NEGATIVE_INFINITY;
     for (const op of ops) {
-      if (op.type === "clear") {
-        // Drop everything drawn before this clear
-        for (const o of ordered) clearedBefore.add(o.seq);
-        continue;
-      }
-      if (op.type === "delete") {
-        deleted.add(op.targetId);
-        continue;
-      }
-      if (clearedBefore.has(op.seq) || deleted.has(op.id)) continue;
-      ordered.push(op);
+      if (op.type === "delete" && op.targetId) deleted.add(op.targetId);
+      if (op.type === "clear") lastClearSeq = Math.max(lastClearSeq, op.seq ?? Number.NEGATIVE_INFINITY);
     }
-    return ordered;
+    return ops.filter((op) => {
+      if (op.type === "delete" || op.type === "clear") return false;
+      const seq = op.seq ?? Number.NEGATIVE_INFINITY;
+      // Fresh optimistic ops (no server seq yet) are newer than any clear.
+      if (Number.isFinite(seq) && seq < lastClearSeq) return false;
+      return !deleted.has(op.id);
+    });
   }, [ops]);
 
   /* ------------------------------------------------------------- eraser */
@@ -322,12 +322,19 @@ export function Whiteboard({
 
   function onPointerDown(e: React.PointerEvent) {
     if (!canEdit || e.button !== 0) return;
+    // Only a click on the canvas itself starts a mark. Clicks on overlays
+    // (maths palette, the text editor, the permission banner) bubble up to
+    // this handler and used to MOVE an open text box to the button's
+    // position — the "my text box jumps when I tap a symbol" bug.
+    if (e.target !== canvasRef.current) return;
     const { x, y } = pointerPos(e);
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
 
     if (tool === "text") {
-      setPendingText({ x, y });
-      setTextDraft("");
+      // Tapping elsewhere moves the box (a student mid-working keeps their
+      // text); the draft survives instead of being silently discarded.
+      setPendingText((prev) => (prev ? { ...prev, x, y } : { x, y }));
+      requestAnimationFrame(() => textAreaRef.current?.focus());
       return;
     }
     if (tool === "image") {
@@ -626,27 +633,6 @@ export function Whiteboard({
       </div>
 
 
-      {showMath && (
-        <div className="flex flex-wrap gap-1 border-b border-line bg-secondary-soft px-3 py-2">
-          {MATH_SYMBOLS.map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => {
-                setTool("text");
-                setPendingText({ x: 0.4, y: 0.4 });
-                setTextDraft((t) => t + s);
-              }}
-              className="h-7 min-w-7 rounded border border-secondary/25 bg-surface px-1.5 text-sm hover:border-secondary"
-            >
-              {s}
-            </button>
-          ))}
-          <span className="ml-2 self-center text-[0.6875rem] text-secondary">
-            Insert into a text box
-          </span>
-        </div>
-      )}
 
       {/* canvas */}
       <div
@@ -667,6 +653,35 @@ export function Whiteboard({
         }}
       >
         <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
+
+        {/* Maths palette overlays the board instead of pushing it down —
+            opening it must never shift the canvas or move an open text box. */}
+        {showMath && (
+          <div className="pointer-events-none absolute inset-x-0 top-2 z-30 flex justify-center px-3">
+            <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-1 rounded-control border border-line bg-white/95 p-1.5 shadow-pop backdrop-blur">
+              {MATH_SYMBOLS.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => {
+                    setTool("text");
+                    // Keep an open text box exactly where the student put it —
+                    // only open a new one at the centre if none is open.
+                    setPendingText((prev) => prev ?? { x: 0.4, y: 0.4 });
+                    setTextDraft((t) => t + s);
+                    requestAnimationFrame(() => textAreaRef.current?.focus());
+                  }}
+                  className="h-8 min-w-8 rounded-lg border border-secondary/25 bg-surface px-1.5 text-base hover:border-secondary active:scale-95"
+                >
+                  {s}
+                </button>
+              ))}
+              <span className="ml-1 hidden self-center text-[0.6875rem] text-secondary sm:inline">
+                Insert into a text box
+              </span>
+            </div>
+          </div>
+        )}
 
         {writeAccess !== "granted" && (
           <div className="absolute inset-x-0 top-3 z-10 mx-auto w-[min(22rem,calc(100%-1.5rem))] rounded-card border border-line bg-white/95 p-3 text-center shadow-pop backdrop-blur">
@@ -735,6 +750,7 @@ export function Whiteboard({
           >
             <textarea
               autoFocus
+              ref={textAreaRef}
               value={textDraft}
               onChange={(e) => setTextDraft(e.target.value)}
               onKeyDown={(e) => {
