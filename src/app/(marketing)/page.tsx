@@ -151,6 +151,17 @@ export default function LandingPage() {
         </div>
       </header>
 
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "WebSite",
+          name: "StudyForge",
+          url: "https://studyforge.xyz",
+          description: "Free exam preparation for Nigerian students — JAMB, WAEC, NECO, NABTEB, IJMB, JUPEB and Post-UTME past questions, a real CBT simulator, live study rooms, a shared whiteboard and an AI tutor.",
+          inLanguage: "en-NG",
+        }) }}
+      />
       <main>
         {/* ---------------------------------------------------------- hero */}
         <section className="relative overflow-hidden">
