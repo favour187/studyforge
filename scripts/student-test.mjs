@@ -137,6 +137,18 @@ try {
 
   await page.screenshot({ path: "/home/user/whiteboard-student-test/physics-solution.png", fullPage: false });
 
+  /* ------------------------------------------- AI class recap (chat panel) */
+  try {
+    await page.click('button:has-text("AI recap of this class")');
+    const card = page.locator("text=Class recap").first();
+    await card.waitFor({ state: "visible", timeout: 45_000 });
+    const recapText = (await card.locator("xpath=..").textContent().catch(() => "")) || "";
+    ok("AI posted a class recap into the chat", recapText.trim().length > 100, recapText.slice(0, 90));
+    await page.screenshot({ path: "/home/user/whiteboard-student-test/ai-recap.png", fullPage: false });
+  } catch (err) {
+    ok("AI posted a class recap into the chat", false, err instanceof Error ? err.message : String(err));
+  }
+
   /* ------------------------------------------------------ undo + clear */
   await page.click('button[aria-label="Undo my last mark"]');
   await page.waitForTimeout(700);

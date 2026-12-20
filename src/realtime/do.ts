@@ -49,6 +49,8 @@ interface RealtimeEnv {
   NEON_URL?: string;
   /** Drill switch: forces D1 writes onto Neon without waiting for quota. */
   FAILOVER_FORCE?: string;
+  /** Shared secret guarding the DO's /internal/broadcast endpoint. */
+  SF_INTERNAL_TOKEN?: string;
   [key: string]: unknown;
 }
 
@@ -69,6 +71,40 @@ export class Realtime {
   /** Handles the HTTP upgrade at `/ws`. */
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
+
+    // Server → room push (the AI class assistant). Only reachable from
+    // worker code that holds the SF_INTERNAL_TOKEN secret — the public
+    // router only ever forwards /ws here.
+    if (url.pathname === "/internal/broadcast") {
+      const raw = this.env.SF_INTERNAL_TOKEN;
+      const token = typeof raw === "string" ? raw.trim() : "";
+      const presented = request.headers.get("x-sf-internal")?.trim() ?? "";
+      if (!token || presented !== token) return new Response("Unauthorized", { status: 401 });
+      let body: { room?: unknown; message?: unknown };
+      try {
+        body = (await request.json()) as { room?: unknown; message?: unknown };
+      } catch {
+        return new Response("Bad request", { status: 400 });
+      }
+      if (typeof body.room !== "string" || !body.message) {
+        return new Response("Bad request", { status: 400 });
+      }
+      const payload = JSON.stringify({ t: "chat", room: body.room, message: body.message });
+      for (const ws of this.ctx.getWebSockets()) {
+        const meta = ws.deserializeAttachment() as SocketMeta | null;
+        if (!meta || !meta.rooms?.includes(body.room)) continue;
+        try {
+          ws.send(payload);
+        } catch {
+          /* socket already gone */
+        }
+      }
+      return new Response('{"ok":true}', {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+
     if (url.pathname !== "/ws") {
       return new Response("Not found", { status: 404 });
     }

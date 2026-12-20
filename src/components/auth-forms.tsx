@@ -397,6 +397,13 @@ export function ForgotPasswordForm({ initialEmail = "" }: { initialEmail?: strin
             </button>
             .
           </p>
+          <p className="text-sm text-ink-muted">
+            Still nothing? Email{" "}
+            <a href="mailto:support@studyforge.xyz" className="font-medium text-primary hover:underline">
+              support@studyforge.xyz
+            </a>{" "}
+            and we will help you get back in.
+          </p>
         </div>
       )}
     </AuthShell>

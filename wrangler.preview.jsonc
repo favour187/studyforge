@@ -20,6 +20,11 @@
     "binding": "ASSETS"
   },
 
+  "vars": {
+    // Transactional email comes from our own domain once it is verified in
+    // Resend (support/hello/etc are routed inbound via Cloudflare).
+    "EMAIL_FROM": "StudyForge <no-reply@studyforge.xyz>"
+  },
   "services": [
     {
       "binding": "WORKER_SELF_REFERENCE",

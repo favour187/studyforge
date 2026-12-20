@@ -162,7 +162,13 @@ export function setSyncbackMode(on: boolean): void {
 
 /** Called by db.ts whenever a D1 write succeeds — recovery detection. */
 export function noteD1WriteSuccess(): void {
-  if (pendingWrites <= 0 || lastQuotaFailure === 0) return;
+  // Recovery detection. Two states mean "D1 may be back while the buffer is
+  // still undrained": this isolate failed a write earlier, OR the shared
+  // outage window is still open (a DIFFERENT isolate failed — this one has
+  // no local memory of it). Without the second case, isolates that never
+  // saw the failure succeed forever and the buffer waits for the cron.
+  const failedHere = pendingWrites > 0 || lastQuotaFailure !== 0;
+  if (!failedHere && !windowCacheActive) return;
   if (syncInFlight || Date.now() - lastLazySync < 10 * 60_000) return;
   lastLazySync = Date.now();
   void runLazySyncback();
@@ -525,6 +531,10 @@ const HOT_TABLES =
  * outage) — retry there. Returns null to keep D1's empty result.
  */
 export async function readIfEmpty(sql: string, params: unknown[]): Promise<QueryResultRow[] | null> {
+  // Writes return zero rows by definition — replaying them on Neon is a
+  // wasted subrequest (and an accidental double-write for UPDATEs). During
+  // a syncback run D1's answer is authoritative: the buffer IS the mirror.
+  if (syncbackMode || isWriteStatement(sql)) return null;
   if (!(await failoverWindowActive())) return null;
   if (!HOT_TABLES.test(sql)) return null;
   try {

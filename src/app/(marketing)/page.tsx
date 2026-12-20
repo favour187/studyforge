@@ -497,9 +497,9 @@ export default function LandingPage() {
             </div>
             <nav className="grid grid-cols-2 gap-x-10 gap-y-2 text-sm sm:grid-cols-3" aria-label="Footer">
               {[
-                ["Product", [["Features", "#features"], ["Examinations", "#exams"], ["How it works", "#how"]]],
+                ["Product", [["Features", "#features"], ["Examinations", "#exams"], ["Help & FAQ", "/help"]]],
                 ["Account", [["Log in", "/login"], ["Create account", "/register"]]],
-                ["Exams", [["JAMB / UTME", "/register"], ["WAEC", "/register"], ["NECO", "/register"]]],
+                ["Contact", [["support@studyforge.xyz", "mailto:support@studyforge.xyz"], ["hello@studyforge.xyz", "mailto:hello@studyforge.xyz"], ["security@studyforge.xyz", "mailto:security@studyforge.xyz"]]],
               ].map(([title, links]) => (
                 <div key={title as string}>
                   <p className="font-semibold">{title as string}</p>
@@ -521,7 +521,10 @@ export default function LandingPage() {
           </div>
           <div className="mt-8 flex flex-col gap-2 border-t border-line pt-6 text-xs text-ink-muted sm:flex-row sm:items-center sm:justify-between">
             <p>© {new Date().getFullYear()} StudyForge. All rights reserved.</p>
-            <p>studyforge.xyz · Made for students who intend to pass.</p>
+            <p>
+              <a href="mailto:support@studyforge.xyz" className="hover:text-ink">support@studyforge.xyz</a>
+              · Made for students who intend to pass.
+            </p>
           </div>
         </div>
       </footer>

@@ -1,9 +1,9 @@
 /**
  * Syncback — pours the Neon failover buffer back into D1.
  *
- * Runs from three places: the daily cron on the worker (00:13 UTC, soon
- * after the quota reset), lazily on the first D1 write that succeeds after
- * an outage, and `node scripts/neon-setup.mjs` diagnostics. Idempotent by
+ * Runs from three places: the hourly cron on the worker (at :13, soon
+ * after any quota reset), lazily on the first D1 write that succeeds after
+ * an outage, and the admin-only POST /api/admin/syncback endpoint. Idempotent by
  * design: every merge is INSERT-OR-IGNORE or a last-write-wins upsert, and
  * rows are stamped `neon_synced_at` only after landing in D1.
  *
@@ -277,14 +277,6 @@ async function runSyncbackInner(trigger: string, report: SyncReport): Promise<Sy
                   resolved_at = COALESCE(content_reports.resolved_at, excluded.resolved_at)`,
     },
     {
-      table: "question_attempts",
-      key: "id",
-      order: "created_at",
-      columns: ["id", "user_id", "question_id", "subject_id", "topic_id", "attempt_id", "selected_option_id", "is_correct", "context", "time_spent_ms", "created_at"],
-      merge: `INSERT OR IGNORE INTO question_attempts (id, user_id, question_id, subject_id, topic_id, attempt_id, selected_option_id, is_correct, context, time_spent_ms, created_at)
-                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)`,
-    },
-    {
       table: "room_participants",
       key: "id",
       order: "joined_at",
@@ -305,6 +297,19 @@ async function runSyncbackInner(trigger: string, report: SyncReport): Promise<Sy
       columns: ["id", "room_id", "user_id", "kind", "body", "payload", "created_at"],
       merge: `INSERT OR IGNORE INTO room_messages (id, room_id, user_id, kind, body, payload, created_at)
                 VALUES (?1,?2,?3,?4,?5,?6,?7)`,
+    },
+    {
+      table: "question_attempts",
+      key: "id",
+      order: "created_at",
+      columns: ["id", "user_id", "question_id", "subject_id", "topic_id", "attempt_id", "selected_option_id", "is_correct", "context", "time_spent_ms", "created_at"],
+      // topic_id drops to NULL when the topic row is absent in D1 — the
+      // bank once carried 7,875 orphan topic references and a single one
+      // of them made the whole merge (and, pre-fix, a student's submit) fail.
+      merge: `INSERT OR IGNORE INTO question_attempts (id, user_id, question_id, subject_id, topic_id, attempt_id, selected_option_id, is_correct, context, time_spent_ms, created_at)
+                VALUES (?1,?2,?3,?4,
+                        CASE WHEN ?5 IS NULL OR EXISTS (SELECT 1 FROM topics t WHERE t.id = ?5) THEN ?5 ELSE NULL END,
+                        ?6,?7,?8,?9,?10,?11)`,
     },
     {
       table: "exam_attempts",
@@ -338,12 +343,32 @@ async function runSyncbackInner(trigger: string, report: SyncReport): Promise<Sy
     },
   ];
 
+  // Subrequest budget: every Neon call is an outbound HTTP fetch and
+  // Cloudflare caps those per Worker invocation (50 on the free plan). The
+  // per-row marking this loop used to do made any real buffer impossible to
+  // drain in one run — observed live on 2026-12-20. New shape: ONE counting
+  // query skips empty tables entirely, and each table is marked in bulk.
+  const countsSql = tables
+    .map((t) => `SELECT '${t.table}' AS t, count(*) AS n FROM ${t.table} WHERE neon_synced_at IS NULL`)
+    .join(" UNION ALL ");
+  const counts = new Map<string, number>();
+  try {
+    for (const row of await neonQuery<{ t: string; n: string | number }>(countsSql)) {
+      counts.set(row.t, Number(row.n));
+    }
+  } catch (err) {
+    report.errors.push(`counts: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  const ROW_LIMIT = 200;
   for (const t of tables) {
     try {
-      const marks = t.columns.map((_, i) => `$${i + 1}`).join(", ");
+      if (!counts.get(t.table)) continue;
       const rows = await neonQuery<QueryResultRow>(
-        `SELECT ${t.columns.join(", ")} FROM ${t.table} WHERE neon_synced_at IS NULL ORDER BY ${t.order} ASC LIMIT 500`,
+        `SELECT ${t.columns.join(", ")} FROM ${t.table} WHERE neon_synced_at IS NULL ORDER BY ${t.order} ASC LIMIT ${ROW_LIMIT + 1}`,
       );
+      const truncated = rows.length > ROW_LIMIT;
+      if (truncated) rows.length = ROW_LIMIT;
       let n = 0;
       for (const row of rows) {
         const values = t.columns.map((c) => {
@@ -353,10 +378,24 @@ async function runSyncbackInner(trigger: string, report: SyncReport): Promise<Sy
           return v as unknown;
         });
         await execute(t.merge, values);
-        await neonQuery(`UPDATE ${t.table} SET neon_synced_at = now() WHERE ${t.key} = $1`, [String(row[t.key])]);
         n += 1;
       }
       if (n) report.synced[t.table] = n;
+      if (n === 0) continue;
+      if (truncated) {
+        // A key-based bulk mark could touch rows this run never selected —
+        // while a table is overflowing, keep marking exactly what landed.
+        for (const row of rows) {
+          await neonQuery(`UPDATE ${t.table} SET neon_synced_at = now() WHERE ${t.key} = $1`, [String(row[t.key])]);
+        }
+      } else {
+        const keys = rows.map((r) => String(r[t.key]));
+        const list = keys.map((_, i) => `$${i + 1}`).join(", ");
+        await neonQuery(
+          `UPDATE ${t.table} SET neon_synced_at = now() WHERE ${t.key} IN (${list}) AND neon_synced_at IS NULL`,
+          keys,
+        );
+      }
     } catch (err) {
       report.errors.push(`${t.table}: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -371,11 +410,23 @@ async function runSyncbackInner(trigger: string, report: SyncReport): Promise<Sy
 
   // 4. Housekeeping: drop rows synced more than 7 days ago (audit-free trim)
   //    and stamp the run.
-  for (const t of [...tables.map((x) => x.table), "whiteboard_documents", "whiteboard_events"]) {
-    try {
-      await neonQuery(`DELETE FROM ${t} WHERE neon_synced_at IS NOT NULL AND neon_synced_at < now() - interval '7 days'`);
-    } catch {
-      /* cosmetic */
+  // rate_limits is deliberately not synced (15-minute windows are meaningless
+  // after an outage) — trim anything stale so the buffer stays honest.
+  try {
+    await neonQuery(
+      `DELETE FROM rate_limits WHERE window_start < to_char(now() - interval '2 hours', 'YYYY-MM-DD HH24:MI:SS')`,
+    );
+  } catch {
+    /* cosmetic */
+  }
+
+  if (Object.keys(report.synced).length > 0) {
+    for (const t of [...tables.map((x) => x.table), "whiteboard_documents", "whiteboard_events"]) {
+      try {
+        await neonQuery(`DELETE FROM ${t} WHERE neon_synced_at IS NOT NULL AND neon_synced_at < now() - interval '7 days'`);
+      } catch {
+        /* cosmetic */
+      }
     }
   }
   try {
@@ -389,8 +440,17 @@ async function runSyncbackInner(trigger: string, report: SyncReport): Promise<Sy
   }
 
   // Close the failover window only when the buffer drained cleanly; with
-  // per-table errors some rows may still be Neon-only.
-  if (report.errors.length === 0) clearPendingWrites();
+  // per-table errors some rows may still be Neon-only. The meta UPDATE must
+  // be AWAITED — a fire-and-forget fetch gets cancelled when the invocation
+  // ends, which left the 26h read-coalescing window stuck open on 2026-12-20.
+  if (report.errors.length === 0) {
+    clearPendingWrites();
+    try {
+      await neonQuery(`UPDATE failover_meta SET value = '0', updated_at = now() WHERE key = 'outage_until'`);
+    } catch {
+      /* clearPendingWrites already reset this isolate */
+    }
+  }
   report.finishedAt = now();
   return report;
 }
@@ -402,9 +462,16 @@ async function runSyncbackInner(trigger: string, report: SyncReport): Promise<Sy
  * without duplicating strokes.
  */
 async function syncWhiteboards(errors: string[]): Promise<number> {
+  // Docs are capped per run: each costs ~3 Neon round trips (base, events
+  // read, mark) against the subrequest budget. The hourly cron finishes the
+  // tail; the manual admin trigger can be called repeatedly.
+  const DOCS_PER_RUN = 8;
   const docs = await neonQuery(
-    `SELECT id, room_id, seq, cleared_at FROM whiteboard_documents WHERE neon_synced_at IS NULL`,
+    `SELECT id, room_id, seq, cleared_at FROM whiteboard_documents
+      WHERE neon_synced_at IS NULL ORDER BY created_at ASC LIMIT ${DOCS_PER_RUN + 1}`,
   );
+  const more = docs.length > DOCS_PER_RUN;
+  if (more) docs.length = DOCS_PER_RUN;
   let moved = 0;
 
   for (const d of docs) {
@@ -422,7 +489,17 @@ async function syncWhiteboards(errors: string[]): Promise<number> {
       continue;
     }
 
-    const offset = Number(d1doc?.maxSeq ?? 0);
+    // Sticky remap base. It records where this doc's Neon sequence was first
+    // grafted onto D1's tail. Recomputing it per run would shift the remap
+    // after a mid-run crash and duplicate every un-marked event, so the
+    // first value wins — the RETURNING upsert makes it one round trip.
+    const baseRow = await neonQuery<{ value: string }>(
+      `INSERT INTO failover_meta (key, value, updated_at) VALUES ($1, $2, now())
+         ON CONFLICT (key) DO UPDATE SET updated_at = now() RETURNING value`,
+      [`wbsync:${String(d.id)}`, String(d1doc?.maxSeq ?? 0)],
+    );
+    const base = Number(baseRow[0]?.value ?? 0);
+
     const events = await neonQuery(
       `SELECT seq, actor_id, type, payload, created_at FROM whiteboard_events
         WHERE doc_id = $1 AND neon_synced_at IS NULL ORDER BY seq ASC`,
@@ -430,40 +507,60 @@ async function syncWhiteboards(errors: string[]): Promise<number> {
     );
 
     await withTransaction(async (tx) => {
-      let lastSeq = offset;
       for (const e of events) {
-        lastSeq = offset + Number(e.seq);
         await tx.query(
           `INSERT OR IGNORE INTO whiteboard_events (doc_id, seq, actor_id, type, payload, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)`,
           [
             docId,
-            lastSeq,
+            base + Number(e.seq),
             (e.actor_id as string | null) ?? null,
             String(e.type),
             typeof e.payload === "string" ? e.payload : JSON.stringify(e.payload ?? {}),
             String(e.created_at ?? ""),
           ],
         );
-        // Mark this event synced right away — resumability over batching.
-        await markEventSynced(String(d.id), Number(e.seq));
-        moved += 1;
       }
       if (events.length || Number(d.seq) > 0) {
         await tx.query(
           `UPDATE whiteboard_documents SET seq = MAX(seq, ?2), cleared_at = COALESCE(?3, cleared_at), updated_at = datetime('now') WHERE id = ?1`,
-          [docId, offset + Number(d.seq), (d.cleared_at as string | null) ?? null],
+          [docId, base + Number(d.seq), (d.cleared_at as string | null) ?? null],
         );
       }
     });
+    moved += events.length;
 
-    await neonQuery(`UPDATE whiteboard_documents SET neon_synced_at = now() WHERE id = $1`, [String(d.id)]);
+    // One statement marks the document AND all its events. INSERT OR IGNORE
+    // on the D1 side keeps a crash between insert and this mark harmless —
+    // the next run replays the same sticky-base sequence and ignores.
+    await neonQuery(
+      `WITH ev AS (
+         UPDATE whiteboard_events SET neon_synced_at = now()
+          WHERE doc_id = $1 AND neon_synced_at IS NULL RETURNING 1)
+       UPDATE whiteboard_documents SET neon_synced_at = now() WHERE id = $1`,
+      [String(d.id)],
+    );
+  }
+  if (more) errors.push(`whiteboard: ${DOCS_PER_RUN}-doc cap hit, more documents remain for the next run`);
+
+  // Orphan events: their Neon document row never landed (a cross-store blip
+  // during the outage — the doc insert failed while the events went through).
+  // With no room to replay them into they are unrecoverable debris; mark them
+  // so the buffer can actually reach zero instead of counting them forever.
+  const orphans = await neonQuery<{ n: number }>(
+    `WITH gone AS (
+       UPDATE whiteboard_events SET neon_synced_at = now()
+        WHERE neon_synced_at IS NULL
+          AND doc_id NOT IN (SELECT id FROM whiteboard_documents)
+       RETURNING 1)
+     SELECT count(*)::int AS n FROM gone`,
+  );
+  const nOrphans = Number(orphans[0]?.n ?? 0);
+  if (nOrphans > 0) {
+    moved -= 0; // counted separately below
+    errors.push(`whiteboard: ${nOrphans} orphan events (no document row) marked abandoned — unreplayable`);
   }
   return moved;
-}
-
-async function markEventSynced(docId: string, seq: number): Promise<void> {
-  await neonQuery(`UPDATE whiteboard_events SET neon_synced_at = now() WHERE doc_id = $1 AND seq = $2`, [docId, seq]);
 }
 
 async function createD1Doc(roomId: string): Promise<string | null> {

@@ -39,19 +39,37 @@ export default {
   },
 
   /**
-   * Daily at 00:13 UTC — just after the D1 free-tier quota resets. Pours the
-   * Neon failover buffer (rows written during yesterday's quota outage, if
-   * any) back into D1. A no-op when there is nothing buffered; the lazy
-   * trigger in db.ts covers the same job if traffic returns first.
+   * Hourly at :13 — soon after any D1 free-tier quota reset. Pours the Neon
+   * failover buffer (rows written during a quota outage, if any) back into
+   * D1, then runs the AI class follow-ups. A no-op when there is nothing
+   * buffered; the lazy trigger in db.ts covers the same job if traffic
+   * returns first.
    */
   async scheduled(event: { cron?: string }, env: WorkerEnv, ctx: unknown): Promise<void> {
     bindRuntimeEnv(env);
-    const { runSyncback } = await import("./src/lib/syncback");
-    const task = runSyncback(`cron:${event.cron ?? "unknown"}`).catch((err) => {
-      console.error("[syncback] cron failed:", err);
-    });
+    const work = async () => {
+      // 1. Pour the failover buffer back into D1 (a no-op when empty).
+      let quiet = true;
+      try {
+        const { runSyncback } = await import("./src/lib/syncback");
+        const report = await runSyncback(`cron:${event.cron ?? "unknown"}`);
+        quiet = Object.keys(report.synced).length === 0 && report.errors.length === 0;
+      } catch (err) {
+        console.error("[syncback] cron failed:", err);
+      }
+      // 2. AI class follow-ups — teachers who forget, classes that stall.
+      //    Only on quiet runs: a big drain needs the subrequest budget.
+      if (quiet) {
+        try {
+          const { runRoomFollowUps } = await import("./src/lib/room-ai");
+          await runRoomFollowUps();
+        } catch (err) {
+          console.error("[room-ai] cron failed:", err);
+        }
+      }
+    };
     const waitUntil = (ctx as { waitUntil?: (p: Promise<unknown>) => void } | null)?.waitUntil;
-    if (waitUntil) waitUntil(task);
-    else await task;
+    if (waitUntil) waitUntil(work());
+    else await work();
   },
 };

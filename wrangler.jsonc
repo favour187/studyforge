@@ -13,6 +13,11 @@
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
+  "vars": {
+    // Transactional email comes from our own domain once it is verified in
+    // Resend (support/hello/etc are routed inbound via Cloudflare).
+    "EMAIL_FROM": "StudyForge <no-reply@studyforge.xyz>"
+  },
   "services": [
     {
       "binding": "WORKER_SELF_REFERENCE",
@@ -62,7 +67,7 @@
   // 00:13 UTC daily — soon after the D1 free-tier quota resets: sync the
   // Neon failover buffer back into D1 (no-op when nothing is buffered).
   "triggers": {
-    "crons": ["13 0 * * *"]
+    "crons": ["13 * * * *"]
   },
   "observability": {
     "enabled": true

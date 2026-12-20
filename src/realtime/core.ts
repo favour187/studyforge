@@ -248,7 +248,7 @@ export async function loadRoomState(roomId: string, userId: string): Promise<Roo
         id: m.id,
         roomId,
         userId: m.user_id,
-        displayName: m.display_name ?? "Deleted user",
+        displayName: m.display_name ?? (m.payload?.ai ? "StudyForge AI" : "Deleted user"),
         avatarUrl: m.avatar_url,
         kind: m.kind,
         body: m.body,

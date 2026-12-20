@@ -474,7 +474,9 @@ export async function submitAttempt(
         await tx.query(
           `INSERT INTO question_attempts
              (user_id, question_id, subject_id, topic_id, attempt_id, selected_option_id, is_correct, context, time_spent_ms)
-           VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)`,
+           VALUES (?1,?2,?3,
+                   CASE WHEN ?4 IS NULL OR EXISTS (SELECT 1 FROM topics t WHERE t.id = ?4) THEN ?4 ELSE NULL END,
+                   ?5,?6,?7,?8,?9)`,
           [userId, r.question_id, r.subject_id, r.topic_id, attemptId, r.option_id, isCorrect,
            attempt.mode === "cbt" || attempt.mode === "mock" ? "cbt" : "practice",
            r.time_spent_ms ?? 0],

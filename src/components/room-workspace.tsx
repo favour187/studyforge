@@ -9,6 +9,7 @@ import { Avatar, Badge, Button, Modal, Alert, Spinner } from "@/components/ui";
 import { cn, relativeTime } from "@/lib/utils";
 import {
   Send,
+  Sparkles,
   Users,
   Copy,
   Check,
@@ -162,6 +163,15 @@ export function RoomWorkspace({
       clearInterval(t);
     };
   }, [live, roomId]);
+
+  /** Messages arriving over REST (AI recap) — the socket path dedupes by id. */
+  const appendChatMessage = React.useCallback((message: RoomMessage) => {
+    setState((prev) =>
+      prev.messages.some((m) => m.id === message.id)
+        ? prev
+        : { ...prev, messages: [...prev.messages, message] },
+    );
+  }, []);
 
   // ------------------------------------------------------------- chat send
   const sendMessage = React.useCallback(
@@ -402,6 +412,7 @@ export function RoomWorkspace({
               focusedQuestion={state.focusedQuestion}
               canSend={canChat}
               degraded={!live}
+              appendMessage={appendChatMessage}
               onSend={sendMessage}
               onShowPeople={() => {
                 setSideTab("people");
@@ -433,6 +444,7 @@ function ChatPanel({
   degraded,
   onSend,
   onShowPeople,
+  appendMessage,
 }: {
   roomId: string;
   messages: RoomMessage[];
@@ -442,9 +454,12 @@ function ChatPanel({
   degraded: boolean;
   onSend: (body: string) => boolean;
   onShowPeople: () => void;
+  appendMessage: (message: RoomMessage) => void;
 }) {
   const [draft, setDraft] = React.useState("");
   const [failed, setFailed] = React.useState(false);
+  const [recapping, setRecapping] = React.useState(false);
+  const [recapError, setRecapError] = React.useState<string | null>(null);
   const [typing, setTyping] = React.useState<string | null>(null);
   const bottomRef = React.useRef<HTMLDivElement>(null);
   const typingTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -467,6 +482,33 @@ function ChatPanel({
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages.length, focusedQuestion?.id]);
 
+  async function requestRecap() {
+    if (recapping) return;
+    setRecapping(true);
+    setRecapError(null);
+    try {
+      const res = await fetch(`/api/rooms/${roomId}/ai`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "recap" }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        message?: RoomMessage;
+        error?: { message?: string };
+      };
+      if (!res.ok) {
+        setRecapError(data.error?.message ?? "The AI could not write a recap right now.");
+        return;
+      }
+      // The live socket usually delivers it first; appendMessage dedupes.
+      if (data.message) appendMessage(data.message);
+    } catch {
+      setRecapError("The AI could not write a recap right now.");
+    } finally {
+      setRecapping(false);
+    }
+  }
+
   function send() {
     const body = draft.trim();
     if (!body) return;
@@ -481,6 +523,18 @@ function ChatPanel({
 
   return (
     <>
+      <div className="border-b border-line px-3 py-2">
+        <button
+          type="button"
+          onClick={requestRecap}
+          disabled={recapping}
+          className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-primary/25 bg-primary-soft px-3 py-2 text-xs font-medium text-primary transition-colors hover:border-primary/45 disabled:opacity-60"
+        >
+          <Sparkles className="h-3.5 w-3.5" aria-hidden />
+          {recapping ? "StudyForge AI is reading the class…" : "AI recap of this class"}
+        </button>
+        {recapError ? <p className="mt-1 text-[0.6875rem] text-danger">{recapError}</p> : null}
+      </div>
       <div className="min-h-0 flex-1 overflow-y-auto scroll-thin">
         {focusedQuestion && (
           <div className="border-b border-line bg-secondary-soft px-4 py-3">
@@ -589,6 +643,18 @@ function ChatPanel({
 }
 
 function ChatBubble({ message: m }: { message: RoomMessage }) {
+  if (m.kind === "system" && m.payload?.ai) {
+    const title = typeof m.payload.title === "string" ? m.payload.title : "StudyForge AI";
+    return (
+      <div className="rounded-card border border-primary/25 bg-primary-soft p-3">
+        <p className="flex items-center gap-1.5 text-[0.6875rem] font-semibold text-primary">
+          <Sparkles className="h-3.5 w-3.5" aria-hidden />
+          {title} · {relativeTime(m.createdAt)}
+        </p>
+        <p className="mt-1.5 whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">{m.body}</p>
+      </div>
+    );
+  }
   if (m.kind === "system") {
     return (
       <p className="text-center text-[0.6875rem] text-ink-faint">
