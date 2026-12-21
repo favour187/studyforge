@@ -360,6 +360,42 @@ async function runSyncbackInner(trigger: string, report: SyncReport): Promise<Sy
                   p256dh = excluded.p256dh, auth = excluded.auth, user_agent = excluded.user_agent`,
     },
     {
+      table: "classroom_questions",
+      key: "id",
+      order: "created_at",
+      columns: ["id", "classroom_id", "user_id", "display_name", "question", "answer", "created_at"],
+      merge: `INSERT INTO classroom_questions (id, classroom_id, user_id, display_name, question, answer, created_at)
+                VALUES (?1,?2,?3,?4,?5,?6,?7)
+                ON CONFLICT (id) DO UPDATE SET answer = COALESCE(excluded.answer, classroom_questions.answer)`,
+    },
+    {
+      table: "classrooms",
+      key: "slug",
+      order: "created_at",
+      columns: ["id", "slug", "title", "description", "teacher_name", "subject", "exam_slug", "level", "accent", "audio_mode", "duration_seconds", "views", "is_published", "created_at"],
+      merge: `INSERT INTO classrooms (id, slug, title, description, teacher_name, subject, exam_slug, level, accent, audio_mode, duration_seconds, views, is_published, created_at)
+                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)
+                ON CONFLICT (slug) DO UPDATE SET
+                  views = max(classrooms.views, excluded.views),
+                  duration_seconds = max(classrooms.duration_seconds, excluded.duration_seconds)`,
+    },
+    {
+      table: "lesson_segments",
+      key: "id",
+      order: "created_at",
+      columns: ["id", "classroom_id", "position", "heading", "speech", "board", "audio_url", "duration_ms", "created_at"],
+      merge: `INSERT OR IGNORE INTO lesson_segments (id, classroom_id, position, heading, speech, board, audio_url, duration_ms, created_at)
+                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)`,
+    },
+    {
+      table: "library_texts",
+      key: "slug",
+      order: "created_at",
+      columns: ["id", "slug", "exam_slug", "category", "title", "author", "year_from", "year_to", "summary_md", "public_domain", "full_text", "source_url", "sort"],
+      merge: `INSERT OR IGNORE INTO library_texts (id, slug, exam_slug, category, title, author, year_from, year_to, summary_md, public_domain, full_text, source_url, sort)
+                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)`,
+    },
+    {
       table: "attempt_answers",
       key: "id",
       order: "created_at",

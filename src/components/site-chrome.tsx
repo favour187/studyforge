@@ -12,7 +12,9 @@ export function SiteHeader() {
         </Link>
         <nav className="hidden items-center gap-7 text-sm font-medium text-ink-muted md:flex" aria-label="Primary">
           <a href="/#features" className="transition-colors hover:text-ink">Features</a>
+          <Link href="/classrooms" className="transition-colors hover:text-ink">AI classrooms</Link>
           <Link href="/past-questions" className="transition-colors hover:text-ink">Past questions</Link>
+          <Link href="/library" className="transition-colors hover:text-ink">Library</Link>
           <Link href="/help" className="transition-colors hover:text-ink">Help</Link>
         </nav>
         <div className="flex items-center gap-2">

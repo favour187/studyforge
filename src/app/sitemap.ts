@@ -1,5 +1,7 @@
 import type { MetadataRoute } from "next";
 import { listPublicExams, listPublicSubjects } from "@/lib/public-bank";
+import { listClassrooms } from "@/lib/classrooms";
+import { listLibrary } from "@/lib/library";
 
 /**
  * Public, indexable routes. Everything under (app) sits behind auth and
@@ -19,6 +21,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const routes: MetadataRoute.Sitemap = [
     { url: BASE, lastModified: now, changeFrequency: "weekly", priority: 1 },
     { url: `${BASE}/past-questions`, lastModified: now, changeFrequency: "daily", priority: 0.9 },
+    { url: `${BASE}/classrooms`, lastModified: now, changeFrequency: "weekly", priority: 0.9 },
+    { url: `${BASE}/library`, lastModified: now, changeFrequency: "weekly", priority: 0.8 },
     { url: `${BASE}/help`, lastModified: now, changeFrequency: "monthly", priority: 0.6 },
     { url: `${BASE}/register`, lastModified: now, changeFrequency: "yearly", priority: 0.5 },
     { url: `${BASE}/login`, lastModified: now, changeFrequency: "yearly", priority: 0.3 },
@@ -41,6 +45,16 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
           priority: 0.7,
         });
       }
+    }
+  } catch {
+    /* DB unavailable — static routes still ship */
+  }
+  try {
+    for (const c of await listClassrooms()) {
+      routes.push({ url: `${BASE}/classrooms/${c.slug}`, lastModified: now, changeFrequency: "weekly", priority: 0.7 });
+    }
+    for (const t of await listLibrary()) {
+      routes.push({ url: `${BASE}/library/${t.slug}`, lastModified: now, changeFrequency: "monthly", priority: 0.6 });
     }
   } catch {
     /* DB unavailable — static routes still ship */

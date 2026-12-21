@@ -10,15 +10,8 @@ export const runtime = "nodejs";
  * wait for a local script run go through here (SF_INTERNAL_TOKEN bearer,
  * same as the other admin routes). Statements must be safe to re-run.
  */
-export const POST = handler(async (req: NextRequest) => {
-  const expected = process.env.SF_INTERNAL_TOKEN?.trim();
-  const presented = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim() ?? "";
-  if (!expected || presented !== expected) throw new HttpError(401, "Admin token required.", "forbidden");
-  if (!(await rateLimit(clientKey(req, "admin-neon-migrate"), 4, 300_000))) return rateLimitResponse(300_000);
-  if (!isNeonConfigured()) return ok({ applied: 0, reason: "neon-not-configured" });
-
-  // 011: push_subscriptions (no FK — the mirror has no users cascade path)
-  const statements = [
+const MIGRATIONS: Record<string, string[]> = {
+  "011": [
     `CREATE TABLE IF NOT EXISTS push_subscriptions (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
@@ -30,7 +23,78 @@ export const POST = handler(async (req: NextRequest) => {
   last_success_at TEXT
 )`,
     `CREATE INDEX IF NOT EXISTS idx_push_subs_user ON push_subscriptions(user_id)`,
-  ];
+  ],
+  // 012: catalog rows (classrooms, lessons, library) stay D1-only, like
+  // examinations/subjects; classroom_questions (user writes) is mirrored —
+  // no FKs, matching the mirror's style.
+  "012": [
+    `CREATE TABLE IF NOT EXISTS classrooms (
+  id TEXT PRIMARY KEY,
+  slug TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL,
+  teacher_name TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  exam_slug TEXT NOT NULL,
+  level TEXT NOT NULL DEFAULT '',
+  accent TEXT NOT NULL DEFAULT 'Nigerian English',
+  audio_mode TEXT NOT NULL DEFAULT 'device',
+  duration_seconds INTEGER NOT NULL DEFAULT 0,
+  views INTEGER NOT NULL DEFAULT 0,
+  is_published INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'),'YYYY-MM-DD HH24:MI:SS')
+)`,
+    `CREATE TABLE IF NOT EXISTS lesson_segments (
+  id TEXT PRIMARY KEY,
+  classroom_id TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  heading TEXT NOT NULL,
+  speech TEXT NOT NULL,
+  board TEXT NOT NULL,
+  audio_url TEXT,
+  duration_ms INTEGER NOT NULL DEFAULT 60000,
+  UNIQUE (classroom_id, position)
+)`,
+    `CREATE TABLE IF NOT EXISTS classroom_questions (
+  id TEXT PRIMARY KEY,
+  classroom_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  display_name TEXT NOT NULL,
+  question TEXT NOT NULL,
+  answer TEXT,
+  created_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'),'YYYY-MM-DD HH24:MI:SS')
+)`,
+    `CREATE INDEX IF NOT EXISTS idx_classroom_questions ON classroom_questions(classroom_id, created_at)`,
+    `CREATE TABLE IF NOT EXISTS library_texts (
+  id TEXT PRIMARY KEY,
+  slug TEXT NOT NULL UNIQUE,
+  exam_slug TEXT NOT NULL,
+  category TEXT NOT NULL,
+  title TEXT NOT NULL,
+  author TEXT NOT NULL,
+  year_from INTEGER NOT NULL,
+  year_to INTEGER NOT NULL,
+  summary_md TEXT NOT NULL,
+  public_domain INTEGER NOT NULL DEFAULT 0,
+  full_text TEXT,
+  source_url TEXT,
+  sort INTEGER NOT NULL DEFAULT 0
+)`,
+    `CREATE INDEX IF NOT EXISTS idx_library_exam ON library_texts(exam_slug, sort)`,
+  ],
+};
+
+export const POST = handler(async (req: NextRequest) => {
+  const expected = process.env.SF_INTERNAL_TOKEN?.trim();
+  const presented = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim() ?? "";
+  if (!expected || presented !== expected) throw new HttpError(401, "Admin token required.", "forbidden");
+  if (!(await rateLimit(clientKey(req, "admin-neon-migrate"), 4, 300_000))) return rateLimitResponse(300_000);
+  if (!isNeonConfigured()) return ok({ applied: 0, reason: "neon-not-configured" });
+
+  const body = (await req.json().catch(() => ({}))) as { file?: string };
+  const file = body.file ?? "011";
+  const statements = MIGRATIONS[file];
+  if (!statements) throw new HttpError(400, `Unknown migration '${file}'.`, "bad_request");
   for (const sql of statements) await neonQuery(sql);
-  return ok({ applied: statements.length });
+  return ok({ applied: statements.length, file });
 });
