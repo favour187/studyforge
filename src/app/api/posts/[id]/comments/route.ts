@@ -3,6 +3,7 @@ import { handler, ok, created, readJson, HttpError, clientKey, rateLimit, rateLi
 import { commentCreateSchema } from "@/lib/validation";
 import { getCurrentUser } from "@/lib/auth";
 import { query, queryOne } from "@/lib/db";
+import { notifyPush } from "@/lib/push";
 
 export const runtime = "nodejs";
 
@@ -65,6 +66,11 @@ export const POST = handler(async (req: NextRequest, ctx: { params: Promise<{ id
         JSON.stringify({ postId: id }),
       ],
     );
+    await notifyPush(post.author_id, {
+      title: "New reply to your post",
+      body: `${user.displayName} commented: ${body.body.slice(0, 120)}`,
+      url: `/communities#${id}`,
+    });
     void postTitle;
   }
 

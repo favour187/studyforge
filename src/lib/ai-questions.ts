@@ -23,25 +23,107 @@ export type GeneratedQuestion = {
 
 const LABELS = ["A", "B", "C", "D", "E"];
 
+/**
+ * Prescribed Literature texts by exam and year — from official notices.
+ * Sources: JAMB 2027 UTME sales notice (jamb.gov.ng, 4 Dec 2026) — "Wounds
+ * to Wings"; WAEC harmonised list 2026-2030 (waecnigeria.org PDF); NECO 2026
+ * syllabus (still the 2021-2025 cycle texts). A year with no entry falls
+ * back to sample-driven generation; a year AFTER the last entry inherits
+ * the latest known list (texts carry forward until the board announces a
+ * change, so predicted years stay grounded).
+ */
+const W_2021_2025 = [
+  "African prose: Second Class Citizen — Buchi Emecheta; Unexpected Joy at Dawn — Alex Agyei-Agyiri",
+  "Non-African prose: Wuthering Heights — Emily Brontë; Invisible Man — Ralph Ellison",
+  "African drama: The Lion and the Jewel — Wole Soyinka; Let Me Die Alone — John K. Kargbo",
+  "Non-African drama: Look Back in Anger — John Osborne; Fences — August Wilson",
+  "Shakespearean text: A Midsummer Night's Dream",
+  "African poetry: Black Woman (Senghor), The Leader and the Led (Osundare), The Grieved Lands (Neto), The Song of the Woman of my Land (Sesay), Raider of the Treasure Trove (Wosomu), A Government Driver on His Retirement (Onu Chibuike)",
+  "Non-African poetry: The Good-Morrow (Donne), Caged Bird (Angelou), The Journey of the Magi (Eliot), Do Not Go Gentle into That Good Night (Thomas), Binsey Poplars (Hopkins), Bat (Lawrence)",
+];
+
+const LITERATURE_TEXTS: { exam: string; from: number; to: number; label: string; texts: string[] }[] = [
+  {
+    exam: "jamb",
+    from: 2027,
+    to: 2027,
+    label: "JAMB 2027 reading text (official sales notice, Dec 2026)",
+    texts: ["Wounds to Wings: A Journey of Reclamation and Rise — Samuel Adekoya"],
+  },
+  { exam: "jamb", from: 2025, to: 2026, label: "JAMB 2025-2026 reading text", texts: ["The Lekki Headmaster — Kabir Alabi Garba"] },
+  { exam: "jamb", from: 2021, to: 2024, label: "JAMB 2021-2024 reading text", texts: ["The Life Changer — Khadija Abubakar Al-Jalil"] },
+  {
+    exam: "waec",
+    from: 2026,
+    to: 2030,
+    label: "WAEC harmonised list 2026-2030",
+    texts: [
+      "Shakespearean text: Antony and Cleopatra",
+      "African prose: So the Path Does Not Die — Pede Hollist; Redemption Road — Elma Shaw",
+      "Non-African prose: To Kill a Mockingbird — Harper Lee; Path of Lucas: The Journey He Endured — Susanne Bellefeuille",
+      "African drama: Once Upon an Elephant — Bosede Ademilua-Afolayan; The Marriage of Anansewa — Efua Sutherland",
+      "Non-African drama: An Inspector Calls — J.B. Priestley; A Man for All Seasons — Robert Bolt",
+      "African poetry: Once Upon a Time (Okara), New Tongue (Kamara), Night (Soyinka), Not My Business (Osundare), Hearty Garlands (Afriyie-Vidza), The Breast of the Sea (Cheney-Coker)",
+      "Non-African poetry: She Walks in Beauty (Byron), The Nun's Priest's Tale (Chaucer), Digging (Heaney), Still I Rise (Angelou), The Telephone Call (Adcock), The Stone (Gibson)",
+    ],
+  },
+  { exam: "waec", from: 2021, to: 2025, label: "WAEC 2021-2025 list", texts: W_2021_2025 },
+  { exam: "neco", from: 2024, to: 2026, label: "NECO current list (2021-2025 cycle)", texts: W_2021_2025 },
+];
+
+/** Texts prescribed for an exam-year, or null → let the real samples drive it. */
+function prescribedTexts(examSlug: string, year: number | null): { label: string; texts: string[] } | null {
+  if (year == null) return null;
+  const rows = LITERATURE_TEXTS.filter((t) => t.exam === examSlug);
+  const exact = rows.find((t) => year >= t.from && year <= t.to);
+  if (exact) return { label: exact.label, texts: exact.texts };
+  // Future year: the latest confirmed list carries forward until a new one
+  // is announced.
+  const latest = rows.filter((t) => t.from <= year).sort((a, b) => b.from - a.from)[0];
+  return latest ? { label: latest.label, texts: latest.texts } : null;
+}
+
+/** Verified facts about the JAMB 2027 reading text (Dec 2026 sources). */
+const WOUNDS_TO_WINGS_FACTS = [
+  "Title: Wounds to Wings: A Journey of Reclamation and Rise. Author: Samuel Adekoya (a Nigerian nurse; JAMB lists him as Adekoya Samuel Ebunoluwa). Publisher: Centurion Communication.",
+  "Narrator: a boy called Ade, telling the story in the first person.",
+  "Plot: Ade loses both parents as a teenager and goes to live with his uncle's wife, Mrs Deji, who treats him cruelly — he is turned into a street hawker, is falsely accused and thrown out of the house, yet he holds on to his dream of becoming an eye doctor.",
+  "Mentor: Mr Fredrick, whose message sums up the book — people who tell their stories with wounds win pity, but people who tell them with scars inspire.",
+  "Other characters: Jimmy, who struggles with addiction; Mrs Bunmi, connected to a false legal accusation.",
+  "Structure: eleven chapters, opening with 'Reality Check' and ending with 'Collision'.",
+].join(" ");
+
 /** Real same-year questions used as style grounding for the generator. */
 async function loadGrounding(
   examId: string,
   subjectId: string,
   year: number | null,
   count: number,
-): Promise<{ stems: string[]; optionCount: number }> {
-  const rows = await query<{ stem: string; n_options: number; year: number }>(
-    `SELECT q.stem, (SELECT count(*) FROM question_options o WHERE o.question_id = q.id) AS n_options, q.year
-       FROM questions q
-      WHERE q.exam_id = ?1 AND q.subject_id = ?2 AND q.is_active
-        AND (SELECT count(*) FROM question_options o WHERE o.question_id = q.id) BETWEEN 4 AND 5
-        ${year ? "AND q.year = ?4" : ""}
-      ORDER BY q.year DESC, random()
-      LIMIT ?3`,
-    year ? [examId, subjectId, Math.min(count, 8), year] : [examId, subjectId, Math.min(count, 8)],
-  );
+): Promise<{ stems: string[]; optionCount: number; styledOn: number | null }> {
+  type Row = { stem: string; n_options: number; year: number };
+  const run = (withYear: boolean): Promise<Row[]> =>
+    query<Row>(
+      `SELECT q.stem, (SELECT count(*) FROM question_options o WHERE o.question_id = q.id) AS n_options, q.year
+         FROM questions q
+        WHERE q.exam_id = ?1 AND q.subject_id = ?2 AND q.is_active
+          AND (SELECT count(*) FROM question_options o WHERE o.question_id = q.id) BETWEEN 4 AND 5
+          ${withYear && year ? "AND q.year = ?4" : ""}
+        ORDER BY q.year DESC, random()
+        LIMIT ?3`,
+      withYear && year
+        ? [examId, subjectId, Math.min(count, 8), year]
+        : [examId, subjectId, Math.min(count, 8)],
+    );
+  let rows = year ? await run(true) : await run(false);
+  // A predicted future year (e.g. 2027) has no real paper yet — ground the
+  // STYLE on the most recent real paper so it still feels authentic.
+  let styledOn = year;
+  if (year && !rows.length) {
+    rows = await run(false);
+    styledOn = rows[0]?.year ?? null;
+  }
   const optionCount = rows[0]?.n_options ?? 4;
-  return { stems: rows.map((r) => r.stem.slice(0, 500)), optionCount };
+  return { stems: rows.map((r) => r.stem.slice(0, 500)), optionCount, styledOn };
 }
 
 function systemPrompt(opts: {
@@ -51,6 +133,8 @@ function systemPrompt(opts: {
   optionCount: number;
   isLiterature: boolean;
   count: number;
+  texts?: { label: string; texts: string[] } | null;
+  readingText?: { title: string; facts: string; questionCount: number } | null;
 }): string {
   const lines = [
     `You generate practice questions for ${opts.examName} (${opts.subjectName}) in Nigeria, in the EXACT style of real past questions from that exam.`,
@@ -71,13 +155,32 @@ function systemPrompt(opts: {
   }
 
   if (opts.isLiterature) {
+    lines.push("", "LITERATURE-IN-ENGLISH — prescribed texts change BY YEAR:");
+    if (opts.texts) {
+      lines.push(
+        `- Prescribed texts for ${opts.examName}${opts.year ? ` ${opts.year}` : ""} (${opts.texts.label}):`,
+        ...opts.texts.texts.map((t) => `    • ${t}`),
+        "- Generate questions ONLY on these prescribed texts and on general literary appreciation (figures of speech, drama terms, poetic devices, narrative technique).",
+      );
+    } else {
+      lines.push(
+        `- Generate questions ONLY on texts that were actually prescribed for ${opts.examName}${opts.year ? ` in ${opts.year}` : " in recent years"}.`,
+        "- The sample questions often reveal the prescribed anthology/texts — follow them.",
+      );
+    }
+    lines.push(
+      "- If you are NOT confident about a text's content, DO NOT write on it: ask a general literary-appreciation question instead.",
+      "- Never attribute a line, character or plot to the wrong text.",
+    );
+  }
+
+  if (opts.readingText) {
+    const rt = opts.readingText;
     lines.push(
       "",
-      "LITERATURE-IN-ENGLISH — prescribed texts change BY YEAR:",
-      `- Generate questions ONLY on texts that were actually prescribed for ${opts.examName}${opts.year ? ` in ${opts.year}` : " in recent years"}.`,
-      "- The sample questions often reveal the prescribed anthology/texts — follow them.",
-      "- If you are NOT confident a text was prescribed for that exam-year, DO NOT use it: write general literary-appreciation questions (figures of speech, drama terms, poetic devices, narrative technique) instead.",
-      "- Never attribute a line, character or plot to the wrong text.",
+      "READING TEXT — the real paper sets about 10 of 60 questions on it:",
+      `- Write exactly ${rt.questionCount} of your ${opts.count} questions on ${rt.title}, using ONLY the verified facts below. Ask about characters, plot, themes, the meaning of the title, the narrator — never invent characters, events or quotations beyond these facts.`,
+      `- Verified facts: ${rt.facts}`,
     );
   }
 
@@ -90,7 +193,7 @@ function systemPrompt(opts: {
 }
 
 /** Parse the model output defensively: strip fences, validate each item. */
-export function parseGenerated(raw: string, optionCount: number): GeneratedQuestion[] {
+export function parseGenerated(raw: string): GeneratedQuestion[] {
   let text = raw.trim();
   const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/);
   if (fence) text = fence[1].trim();
@@ -157,8 +260,8 @@ export async function generatePracticeSet(
   userId: string,
   input: { examId: string; subjectId: string; year: number | null; count: number },
 ): Promise<{ setId: string; generated: number }> {
-  const exam = await queryOne<{ id: string; name: string }>(
-    `SELECT id, name FROM examinations WHERE id = ?1 AND is_active`,
+  const exam = await queryOne<{ id: string; slug: string; name: string }>(
+    `SELECT id, slug, name FROM examinations WHERE id = ?1 AND is_active`,
     [input.examId],
   );
   const subject = await queryOne<{ id: string; name: string }>(
@@ -178,10 +281,30 @@ export async function generatePracticeSet(
   }
 
   const isLiterature = /literature/i.test(subject.name);
+  const isJambEnglish = exam.slug === "jamb" && /use of english|english language/i.test(subject.name);
   const grounding = await loadGrounding(exam.id, subject.id, year, input.count);
 
+  // Literature sets are pinned to the texts actually prescribed that year;
+  // JAMB Use of English from 2027 also carries questions on the year's
+  // reading text, exactly like the real paper does (~10 of 60).
+  const texts = isLiterature ? prescribedTexts(exam.slug, year) : null;
+  const readingText =
+    isJambEnglish && year != null && year >= 2027
+      ? {
+          title: "Wounds to Wings: A Journey of Reclamation and Rise",
+          facts: WOUNDS_TO_WINGS_FACTS,
+          questionCount: Math.max(1, Math.round((input.count * 10) / 60)),
+        }
+      : null;
+
+  const yearLine =
+    year == null
+      ? `Exam: ${exam.name} (most recent)`
+      : grounding.styledOn === year
+        ? `Exam: ${exam.name} (${year})`
+        : `Exam: ${exam.name} — TARGET the ${year} paper (no real ${year} paper exists yet; match the style of the ${grounding.styledOn ?? "most recent"} real paper below)`;
   const userContent = [
-    `Exam: ${exam.name} (${year ?? "recent"})`,
+    yearLine,
     `Subject: ${subject.name}`,
     `Questions to write: ${input.count}`,
     "",
@@ -203,7 +326,7 @@ export async function generatePracticeSet(
   for (let attempt = 0; attempt < 2 && questions.length < 3; attempt++) {
     const res = await chat({
       messages: [
-        { role: "system", content: systemPrompt({ ...input, examName: exam.name, subjectName: subject.name, year, optionCount: grounding.optionCount, isLiterature, count: input.count }) },
+        { role: "system", content: systemPrompt({ ...input, examName: exam.name, subjectName: subject.name, year, optionCount: grounding.optionCount, isLiterature, count: input.count, texts, readingText }) },
         { role: "user", content: userContent },
       ],
       purpose: "generate",
@@ -211,7 +334,7 @@ export async function generatePracticeSet(
       maxTokens: 350 * input.count + 800,
     });
     lastRaw = res.content;
-    questions = parseGenerated(res.content, grounding.optionCount);
+    questions = parseGenerated(res.content);
   }
   if (questions.length < 3) {
     console.error(

@@ -13,7 +13,7 @@
  *     user-specific; caching private HTML between users is a leak).
  *   - /api and /ws: untouched (realtime + authed data must be live).
  */
-const VERSION = "v1";
+const VERSION = "v3";
 const CACHE = `sf-static-${VERSION}`;
 const MAX_ENTRIES = 120;
 
@@ -95,4 +95,49 @@ self.addEventListener("fetch", (event) => {
       })(),
     );
   }
+});
+
+/* ---- Phone notifications (Web Push) ----
+   The server POSTs an RFC 8291-encrypted JSON payload to the browser's push
+   service; it lands here even when the app is closed. data.url is where a
+   tap should take the student. */
+self.addEventListener("push", (event) => {
+  let data = { title: "StudyForge", body: "Tap to open StudyForge.", url: "/dashboard", tag: "studyforge" };
+  try {
+    if (event.data) data = { ...data, ...event.data.json() };
+  } catch (e) {
+    /* not JSON — keep the defaults */
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title, {
+      body: data.body,
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-96.png",
+      tag: data.tag,
+      data: { url: data.url },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  // The server sends absolute URLs; the default is an in-app path. Both
+  // resolve correctly against the SW origin.
+  const raw = (event.notification.data && event.notification.data.url) || "/dashboard";
+  const url = new URL(raw, self.location.origin).href;
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const client of windows) {
+        if (client.url === url && "focus" in client) return client.focus();
+      }
+      const open = windows.find((c) => c.url.startsWith(self.location.origin) && "focus" in c);
+      if (open) {
+        await open.focus();
+        open.postMessage({ type: "sf-navigate", url: path });
+        return;
+      }
+      return self.clients.openWindow(url);
+    })(),
+  );
 });

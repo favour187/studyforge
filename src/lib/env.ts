@@ -20,6 +20,9 @@ const schema = z.object({
   R2_BUCKET: z.string().default("studyforge-media"),
   R2_PUBLIC_URL: z.string().optional().default(""),
   NEXT_PUBLIC_APP_URL: z.string().default("http://localhost:3000"),
+  VAPID_PUBLIC_KEY: z.string().optional().default(""),
+  VAPID_PRIVATE_KEY: z.string().optional().default(""),
+  VAPID_SUBJECT: z.string().default("mailto:support@studyforge.xyz"),
   PORT: z.coerce.number().default(3000),
   REALTIME_PORT: z.coerce.number().default(3001),
 });

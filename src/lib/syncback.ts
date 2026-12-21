@@ -350,6 +350,16 @@ async function runSyncbackInner(trigger: string, report: SyncReport): Promise<Sy
                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)`,
     },
     {
+      table: "push_subscriptions",
+      key: "endpoint",
+      order: "created_at",
+      columns: ["id", "user_id", "endpoint", "p256dh", "auth", "user_agent", "created_at", "last_success_at"],
+      merge: `INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, user_agent, created_at, last_success_at)
+                VALUES (?1,?2,?3,?4,?5,?6,?7,?8)
+                ON CONFLICT (endpoint) DO UPDATE SET
+                  p256dh = excluded.p256dh, auth = excluded.auth, user_agent = excluded.user_agent`,
+    },
+    {
       table: "attempt_answers",
       key: "id",
       order: "created_at",

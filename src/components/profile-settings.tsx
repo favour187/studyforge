@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Button, ButtonLink,
@@ -442,6 +441,10 @@ export function SettingsClient() {
   const [locale, setLocale] = React.useState("en-NG");
   const [timezone, setTimezone] = React.useState("Africa/Lagos");
   const [emailNotify, setEmailNotify] = React.useState(true);
+  const [pushOn, setPushOn] = React.useState(false);
+  const [pushBusy, setPushBusy] = React.useState(false);
+  const [pushError, setPushError] = React.useState<string | null>(null);
+  const [pushSaved, setPushSaved] = React.useState(false);
 
   const [currentPassword, setCurrentPassword] = React.useState("");
   const [newPassword, setNewPassword] = React.useState("");
@@ -461,6 +464,7 @@ export function SettingsClient() {
         setLocale(d.locale);
         setTimezone(d.timezone);
         setEmailNotify(d.emailNotify !== false);
+        setPushOn(d.pushOn === true);
       } catch (e) {
         setError(e instanceof Error ? e.message : "Could not load settings.");
       } finally {
@@ -490,6 +494,76 @@ export function SettingsClient() {
       setError("Network problem — try again.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function enablePush() {
+    setPushBusy(true);
+    setPushError(null);
+    setPushSaved(false);
+    try {
+      if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+        setPushError("This browser can't receive notifications. Chrome or Edge on Android, Windows or Mac works best.");
+        return;
+      }
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") {
+        setPushError("Notifications are blocked for this site — allow them in your browser settings, then try again.");
+        return;
+      }
+      const keyRes = await fetch("/api/push/key");
+      const keyData = (await keyRes.json().catch(() => ({}))) as { publicKey?: string };
+      if (!keyData.publicKey) {
+        setPushError("Phone notifications aren't set up on the server yet — try again later.");
+        return;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      const padding = "=".repeat((4 - (keyData.publicKey.length % 4)) % 4);
+      const b64 = (keyData.publicKey + padding).replace(/-/g, "+").replace(/_/g, "/");
+      const raw = atob(b64);
+      const applicationServerKey = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) applicationServerKey[i] = raw.charCodeAt(i);
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
+      const j = sub.toJSON();
+      if (!j.endpoint || !j.keys?.p256dh || !j.keys?.auth) throw new Error("bad subscription");
+      const res = await fetch("/api/push/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }),
+      });
+      if (!res.ok) {
+        setPushError("Could not register this phone — try again.");
+        return;
+      }
+      setPushOn(true);
+      setPushSaved(true);
+      setTimeout(() => setPushSaved(false), 3000);
+    } catch {
+      setPushError("Enabling notifications failed — reload the page and try once more.");
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
+  async function disablePush() {
+    setPushBusy(true);
+    setPushError(null);
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = await reg?.pushManager.getSubscription();
+      if (sub) {
+        await fetch("/api/push/subscribe", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ endpoint: sub.endpoint }),
+        }).catch(() => undefined);
+        await sub.unsubscribe().catch(() => undefined);
+      }
+      setPushOn(false);
+    } catch {
+      setPushError("Could not turn notifications off — try again.");
+    } finally {
+      setPushBusy(false);
     }
   }
 
@@ -623,11 +697,39 @@ export function SettingsClient() {
           <span>
             <span className="block text-sm font-medium">Email me a daily study digest</span>
             <span className="mt-0.5 block text-xs leading-relaxed text-ink-muted">
-              One email a day (around 4pm): today's tasks, overdue work, and anything important
-              you haven't read. The in-app notification always stays on.
+              One email a day (around 4pm): today&apos;s tasks, overdue work, and anything
+              important you haven&apos;t read. The in-app notification always stays on.
             </span>
           </span>
         </label>
+        {pushError ? (
+          <div className="mt-3">
+            <Alert onDismiss={() => setPushError(null)}>{pushError}</Alert>
+          </div>
+        ) : null}
+        {pushSaved ? (
+          <div className="mt-3">
+            <Alert tone="success">This phone will now get StudyForge notifications.</Alert>
+          </div>
+        ) : null}
+        <div className="mt-3 flex flex-wrap items-start justify-between gap-3 rounded-card border border-line bg-canvas p-3.5">
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-medium">Phone notifications</span>
+            <span className="mt-0.5 block text-xs leading-relaxed text-ink-muted">
+              {pushOn
+                ? "This device gets notifications — the daily digest, results, replies. Tap one and it opens straight to the task."
+                : "Get the daily digest, results and replies on this phone — tap a notification to jump straight to it. Works in Chrome or Edge on Android, Windows and Mac; on iPhone, install the app to your home screen first."}
+            </span>
+          </span>
+          <Button
+            size="sm"
+            variant={pushOn ? "secondary" : "primary"}
+            onClick={pushOn ? disablePush : enablePush}
+            loading={pushBusy}
+          >
+            {pushOn ? "Turn off" : "Enable"}
+          </Button>
+        </div>
         <div className="mt-4 flex justify-end">
           <Button onClick={savePrefs} loading={saving}>
             <Save className="h-4 w-4" />

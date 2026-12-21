@@ -3,6 +3,7 @@ import { handler, ok, HttpError, clientKey, rateLimit, rateLimitResponse } from 
 import { getCurrentUser } from "@/lib/auth";
 import { submitAttempt } from "@/lib/attempts";
 import { query } from "@/lib/db";
+import { notifyPush } from "@/lib/push";
 
 export const runtime = "nodejs";
 
@@ -26,6 +27,13 @@ export const POST = handler(async (req: NextRequest, ctx: { params: Promise<{ id
       JSON.stringify({ attemptId: id, percent: result.percent }),
     ],
   );
+
+  // Mirror the bell row to the phone (tap → opens the result). Best-effort.
+  await notifyPush(user.id, {
+    title: "Your result is ready",
+    body: `You scored ${result.correct}/${result.total} (${Math.round(result.percent)}%) in this attempt.`,
+    url: `/results/${id}`,
+  });
 
   return ok({ result });
 });

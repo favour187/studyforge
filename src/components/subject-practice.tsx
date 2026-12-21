@@ -19,8 +19,20 @@ type Subject = {
   years?: string | null;
 };
 
-/** Style-year choices for the AI generator (recent years first). */
-const YEARS = Array.from({ length: 11 }, (_, i) => 2026 - i);
+/**
+ * The exam year students are currently preparing for: the boards hold their
+ * papers by June, so from July the target becomes next year's exam.
+ * Recomputed at every load — the "AI predicted {year}" labels and style-year
+ * list roll over automatically each cycle.
+ */
+function nextExamYear(): number {
+  const now = new Date();
+  return now.getMonth() >= 6 ? now.getFullYear() + 1 : now.getFullYear();
+}
+const PREDICTED_YEAR = nextExamYear();
+
+/** Style-year choices for the AI generator (most recent real papers first). */
+const YEARS = Array.from({ length: 11 }, (_, i) => PREDICTED_YEAR - 1 - i);
 type Topic = {
   id: string;
   name: string;
@@ -44,7 +56,7 @@ export function SubjectPracticePanel({
   const [error, setError] = React.useState<string | null>(null);
   const [aiOpen, setAiOpen] = React.useState(false);
   const [aiCount, setAiCount] = React.useState(8);
-  const [aiYear, setAiYear] = React.useState<number | "auto">("auto");
+  const [aiYear, setAiYear] = React.useState<number | "auto">(PREDICTED_YEAR);
   const [generating, setGenerating] = React.useState(false);
   const router = useRouter();
 
@@ -111,11 +123,11 @@ export function SubjectPracticePanel({
         <div className="flex flex-wrap gap-2">
           <Button size="sm" onClick={() => setOpen(true)}>
             <Play className="h-4 w-4" aria-hidden />
-            Start mixed practice
+            Practice past questions
           </Button>
           <Button size="sm" variant="secondary" onClick={() => setAiOpen(true)}>
             <Sparkles className="h-4 w-4" aria-hidden />
-            AI practice set
+            AI predicted {PREDICTED_YEAR} questions
           </Button>
           <Button
             size="sm"
@@ -200,12 +212,13 @@ export function SubjectPracticePanel({
         presetSubjectId={subject.id}
       />
 
-      <Modal open={aiOpen} onClose={() => setAiOpen(false)} title="AI practice set">
+      <Modal open={aiOpen} onClose={() => setAiOpen(false)} title={`AI predicted ${PREDICTED_YEAR} practice set`}>
         <div className="space-y-4">
           <p className="text-sm leading-relaxed text-ink-muted">
-            StudyForge AI writes brand-new practice questions in the style of real {exam.name}{" "}
-            {subject.name} past questions{subject.years ? ` (${subject.years})` : ""} — matched difficulty,
-            same syllabus, every answer explained. Always labelled AI-generated; the real bank stays untouched.
+            StudyForge AI writes brand-new questions targeting the {PREDICTED_YEAR} {exam.name} paper —
+            matched difficulty, same syllabus, current prescribed texts, every answer explained. Styled
+            on real {subject.name} past questions{subject.years ? ` (${subject.years})` : ""} so it feels
+            like the actual exam. Always labelled AI-generated; the real bank stays untouched.
           </p>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block">
@@ -231,7 +244,8 @@ export function SubjectPracticePanel({
                 className="field mt-1.5"
                 aria-label="Year to style questions on"
               >
-                <option value="auto">Most recent paper</option>
+                <option value={PREDICTED_YEAR}>{PREDICTED_YEAR} paper (predicted — next exam)</option>
+                <option value="auto">Most recent real paper</option>
                 {YEARS.map((y) => (
                   <option key={y} value={y}>
                     {y} paper
@@ -242,11 +256,16 @@ export function SubjectPracticePanel({
           </div>
           <Button onClick={generateAiSet} loading={generating} className="w-full" size="lg">
             <Sparkles className="h-4 w-4" aria-hidden />
-            {generating ? "Writing your questions…" : "Generate practice set"}
+            {generating
+              ? "Writing your questions…"
+              : aiYear === PREDICTED_YEAR
+                ? `Write my ${PREDICTED_YEAR} questions`
+                : "Generate practice set"}
           </Button>
           <p className="text-xs text-ink-faint">
-            AI questions are practice material, not real past questions. Nothing replaces drilling the
-            actual papers.
+            Predicted {PREDICTED_YEAR} sets target the {PREDICTED_YEAR} syllabus and current prescribed
+            texts — e.g. JAMB English includes questions on the current reading text. AI questions are
+            practice material, not real past questions; nothing replaces drilling the actual papers.
           </p>
         </div>
       </Modal>

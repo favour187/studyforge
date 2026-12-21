@@ -14,6 +14,7 @@
  */
 import { query, queryOne, execute } from "@/lib/db";
 import { sendMail, isEmailConfigured } from "@/lib/email";
+import { notifyPush, isPushConfigured } from "@/lib/push";
 
 export type DigestContent = {
   date: string;
@@ -168,21 +169,24 @@ export async function runStudyDigest(opts: { force?: boolean } = {}): Promise<{
   considered: number;
   notified: number;
   emailed: number;
+  pushed: number;
   errors: string[];
 }> {
-  const out = { considered: 0, notified: 0, emailed: 0, errors: [] as string[] };
+  const out = { considered: 0, notified: 0, emailed: 0, pushed: 0, errors: [] as string[] };
 
   // Send window: 15:00-16:59 UTC (4-5pm Lagos, after school). `force`
   // (admin trigger / testing) ignores the window and onboarding state.
   const hour = new Date().getUTCHours();
   if (!opts.force && (hour < 15 || hour >= 17)) return out;
-  if (!isEmailConfigured()) return out;
+  if (!isEmailConfigured() && !isPushConfigured()) return out;
 
   const date = new Date().toISOString().slice(0, 10);
-  const users = await query<{ user_id: string; email: string; display_name: string }>(
-    `SELECT p.user_id, u.email, COALESCE(p.display_name, 'there') AS display_name
+  // Eligible: anyone who wants the email OR has a phone subscribed to push.
+  const users = await query<{ user_id: string; email: string; display_name: string; email_notify: number }>(
+    `SELECT p.user_id, u.email, COALESCE(p.display_name, 'there') AS display_name, p.email_notify AS email_notify
        FROM profiles p JOIN users u ON u.id = p.user_id
-      WHERE p.email_notify = 1 AND u.status = 'active' ${opts.force ? "" : "AND p.onboarded = 1"}
+      WHERE (p.email_notify = 1 OR EXISTS (SELECT 1 FROM push_subscriptions ps WHERE ps.user_id = p.user_id))
+        AND u.status = 'active' ${opts.force ? "" : "AND p.onboarded = 1"}
       LIMIT 200`,
   );
   out.considered = users.length;
@@ -218,7 +222,15 @@ export async function runStudyDigest(opts: { force?: boolean } = {}): Promise<{
         out.notified += 1;
       }
 
+      // Phone push — same moment the notification row appears; "newly
+      // created" is the once-a-day dedupe. Tap → /planner.
+      if (!existing) {
+        const sent = await notifyPush(user.user_id, { title, body, url: "/planner", tag: "daily-digest" });
+        if (sent) out.pushed += 1;
+      }
+
       if (existing?.emailed_at) continue; // already emailed today
+      if (!user.email_notify) continue; // push-only device user
 
       const content = await loadDigest(user.user_id, user.display_name, date);
       await sendMail({
@@ -235,6 +247,8 @@ export async function runStudyDigest(opts: { force?: boolean } = {}): Promise<{
       out.errors.push(`${user.email}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
-  if (out.emailed) console.log(`[digest] emailed ${out.emailed} study digest(s)`);
+  if (out.emailed || out.pushed) {
+    console.log(`[digest] emailed ${out.emailed}, pushed ${out.pushed} study digest(s)`);
+  }
   return out;
 }

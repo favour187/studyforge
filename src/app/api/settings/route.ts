@@ -10,6 +10,7 @@ export const runtime = "nodejs";
 const updateSchema = z.object({
   locale: z.string().max(20).optional(),
   timezone: z.string().max(64).optional(),
+  emailNotify: z.boolean().optional(),
   currentPassword: z.string().optional(),
   newPassword: z.string().min(8).max(200).optional(),
 });
@@ -18,8 +19,12 @@ export const GET = handler(async () => {
   const user = await getCurrentUser();
   if (!user) throw new HttpError(401, "Sign in required.", "unauthenticated");
 
-  const profile = await queryOne<{ locale: string; timezone: string; display_name: string }>(
-    `SELECT locale, timezone, display_name FROM profiles WHERE user_id = ?1`,
+  const profile = await queryOne<{ locale: string; timezone: string; display_name: string; email_notify: number }>(
+    `SELECT locale, timezone, display_name, email_notify FROM profiles WHERE user_id = ?1`,
+    [user.id],
+  );
+  const push = await queryOne<{ n: number }>(
+    `SELECT count(*) AS n FROM push_subscriptions WHERE user_id = ?1`,
     [user.id],
   );
 
@@ -29,6 +34,8 @@ export const GET = handler(async () => {
     locale: profile?.locale ?? "en-NG",
     timezone: profile?.timezone ?? "Africa/Lagos",
     displayName: profile?.display_name ?? "",
+    emailNotify: profile?.email_notify === 1,
+    pushOn: Number(push?.n ?? 0) > 0,
   });
 });
 
@@ -69,6 +76,13 @@ export const PUT = handler(async (req: NextRequest) => {
        WHERE user_id = ?1`,
       [user.id, body.locale ?? null, body.timezone ?? null],
     );
+  }
+
+  if (body.emailNotify !== undefined) {
+    await query(`UPDATE profiles SET email_notify = ?2, updated_at = datetime('now') WHERE user_id = ?1`, [
+      user.id,
+      body.emailNotify ? 1 : 0,
+    ]);
   }
 
   return ok({ ok: true });

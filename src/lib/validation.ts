@@ -207,6 +207,17 @@ export const coachPlanSchema = z.object({
   goal: z.string().trim().max(300).optional().nullable(),
 });
 
+/** Web-push device registration (values come from the browser's PushSubscription). */
+export const pushSubscribeSchema = z.object({
+  endpoint: z.string().regex(/^https:\/\//).max(600),
+  p256dh: z.string().regex(/^[A-Za-z0-9_-]{43,130}$/),
+  auth: z.string().regex(/^[A-Za-z0-9_-]{16,60}$/),
+});
+
+export const pushUnsubscribeSchema = z.object({
+  endpoint: z.string().regex(/^https:\/\//).max(600),
+});
+
 export const notificationReadSchema = z.object({
   ids: z.array(z.string().uuid()).max(100).optional(),
   all: z.boolean().default(false),
