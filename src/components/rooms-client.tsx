@@ -17,7 +17,7 @@ import {
   Avatar,
 } from "@/components/ui";
 import { relativeTime, colourFor } from "@/lib/utils";
-import { Users, Plus, LogIn, Radio, Lock, Globe, ArrowRight, CheckCircle2 } from "lucide-react";
+import { Users, Plus, LogIn, Radio, Lock, Globe, ArrowRight, CheckCircle2, GraduationCap } from "lucide-react";
 
 type MyRoom = {
   id: string;
@@ -42,11 +42,22 @@ type PublicRoom = {
   created_at: string;
 };
 
+type AiClass = {
+  id: string;
+  roomId: string;
+  subjectName: string;
+  topic: string;
+  teacherName: string;
+  startsAt: string;
+  status: string;
+};
+
 export function RoomsClient({ displayName }: { displayName: string }) {
   const router = useRouter();
   const [tab, setTab] = React.useState<"mine" | "discover">("mine");
   const [mine, setMine] = React.useState<MyRoom[]>([]);
   const [pub, setPub] = React.useState<PublicRoom[]>([]);
+  const [classes, setClasses] = React.useState<AiClass[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [createOpen, setCreateOpen] = React.useState(false);
   const [joinOpen, setJoinOpen] = React.useState(false);
@@ -54,10 +65,12 @@ export function RoomsClient({ displayName }: { displayName: string }) {
 
   const load = React.useCallback(async () => {
     try {
-      const [a, b] = await Promise.all([
+      const [a, b, c] = await Promise.all([
         fetch("/api/rooms?scope=mine").then((r) => r.json()),
         fetch("/api/rooms?scope=public").then((r) => r.json()),
+        fetch("/api/ai-classes").then((r) => r.json().catch(() => ({ classes: [] }))),
       ]);
+      setClasses(Array.isArray(c?.classes) ? c.classes : []);
       setMine(a.rooms ?? []);
       setPub(b.rooms ?? []);
     } catch {
@@ -94,6 +107,54 @@ export function RoomsClient({ displayName }: { displayName: string }) {
         <div className="mt-4">
           <Alert onDismiss={() => setError(null)}>{error}</Alert>
         </div>
+      ) : null}
+
+      {classes.length > 0 ? (
+        <section className="mt-6">
+          <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-ink-muted">
+            <GraduationCap className="h-4 w-4 text-accent" aria-hidden />
+            AI teacher classes — live and upcoming
+          </h2>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            {classes.slice(0, 4).map((c) => {
+              const live = c.status === "live";
+              const when = live
+                ? "Live now"
+                : `Starts ${new Date(c.startsAt.replace(" ", "T") + "Z").toLocaleTimeString([], {
+                    hour: "numeric",
+                    minute: "2-digit",
+                    timeZone: "Africa/Lagos",
+                  })}`;
+              return (
+                <Link
+                  key={c.id}
+                  href={`/rooms/${c.roomId}`}
+                  className="group flex items-start gap-3 rounded-card border border-accent/40 bg-accent/5 p-4 transition-colors hover:border-accent"
+                >
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent text-white">
+                    <GraduationCap className="h-5 w-5" aria-hidden />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold">{c.subjectName}</span>
+                      {live ? (
+                        <span className="inline-flex items-center gap-1 text-xs font-bold uppercase text-danger">
+                          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-danger" aria-hidden />
+                          Live
+                        </span>
+                      ) : (
+                        <span className="text-xs font-medium text-ink-muted">{when} (Nigeria)</span>
+                      )}
+                    </span>
+                    <span className="mt-0.5 block truncate text-sm text-ink-muted">{c.topic}</span>
+                    <span className="mt-1 block text-xs text-ink-faint">{c.teacherName} · AI teacher</span>
+                  </span>
+                  <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-accent" aria-hidden />
+                </Link>
+              );
+            })}
+          </div>
+        </section>
       ) : null}
 
       <div className="mt-5">

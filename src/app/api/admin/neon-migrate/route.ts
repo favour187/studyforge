@@ -27,6 +27,30 @@ const MIGRATIONS: Record<string, string[]> = {
   // 012: catalog rows (classrooms, lessons, library) stay D1-only, like
   // examinations/subjects; classroom_questions (user writes) is mirrored —
   // no FKs, matching the mirror's style.
+  // 013: live AI classes. The system AI-teacher account hosts class rooms,
+  // and ai_classes (scheduler-written catalog) mirrors for safety. No FKs
+  // to study_rooms/users — matching the mirror's style.
+  "013": [
+    `CREATE TABLE IF NOT EXISTS ai_classes (
+  id TEXT PRIMARY KEY,
+  room_id TEXT NOT NULL,
+  subject_id TEXT,
+  subject_name TEXT NOT NULL,
+  topic TEXT NOT NULL,
+  teacher_name TEXT NOT NULL,
+  starts_at TEXT NOT NULL,
+  duration_minutes INTEGER NOT NULL DEFAULT 20,
+  status TEXT NOT NULL DEFAULT 'scheduled',
+  notified INTEGER NOT NULL DEFAULT 0,
+  script TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'),'YYYY-MM-DD HH24:MI:SS'),
+  ended_at TEXT
+)`,
+    `CREATE INDEX IF NOT EXISTS idx_ai_classes_status ON ai_classes(status, starts_at)`,
+    `CREATE INDEX IF NOT EXISTS idx_ai_classes_room ON ai_classes(room_id)`,
+    `INSERT INTO users (id, email, password_hash, status, role) VALUES ('9f1c2a54-7b0d-5e4f-8a3b-2c6d9e0f1a2b','ai-teacher@studyforge.xyz','!disabled','active','student') ON CONFLICT (id) DO NOTHING`,
+    `INSERT INTO profiles (user_id, display_name, onboarded, subjects) VALUES ('9f1c2a54-7b0d-5e4f-8a3b-2c6d9e0f1a2b','AI Teacher',1,'[]') ON CONFLICT (user_id) DO NOTHING`,
+  ],
   "012": [
     `CREATE TABLE IF NOT EXISTS classrooms (
   id TEXT PRIMARY KEY,

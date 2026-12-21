@@ -105,6 +105,8 @@ export type ClientMessage =
   | { t: "ask_write"; room: string }
   /** Host only — grant or refuse someone's drawing permission. */
   | { t: "set_write"; room: string; userId: string; access: "granted" | "denied" }
+  /** WebRTC voice signaling — relayed verbatim to `to` only. */
+  | { t: "rtc"; room: string; to: string; data: { sdp?: unknown; ice?: unknown } }
   | { t: "ping" };
 
 /* --------------------------------------------------------------- server → client */
@@ -121,6 +123,11 @@ export type ServerMessage =
   /** Someone's drawing permission changed — refresh the People panel. */
   | { t: "write_access"; room: string; userId: string; access: WriteAccess; by: string }
   | { t: "error"; code: string; message: string }
+  | { t: "rtc"; room: string; from: string; fromName?: string; data: unknown }
+  /** The AI teacher is speaking a lesson segment (live AI classes). */
+  | { t: "teacher_segment"; room: string; classId: string; teacherName: string; position: number; heading: string; speech: string; durationMs: number }
+  | { t: "class_started"; room: string; classId: string; teacherName: string; subjectName: string; topic: string }
+  | { t: "class_ended"; room: string; classId: string }
   | { t: "pong" };
 
 export function isClientMessage(v: unknown): v is ClientMessage {
@@ -135,6 +142,7 @@ export function isClientMessage(v: unknown): v is ClientMessage {
     t === "focus" ||
     t === "ask_write" ||
     t === "set_write" ||
+    t === "rtc" ||
     t === "ping"
   );
 }

@@ -73,6 +73,19 @@ export default {
         } catch (err) {
           console.error("[digest] cron failed:", err);
         }
+        // 4. Live AI classes — schedule, notify, and start them on time.
+        try {
+          const { runClassScheduler } = await import("./src/lib/class-scheduler");
+          const report = await runClassScheduler();
+          if (report.ensured || report.notified || report.started) {
+            console.log(
+              `[classes] ensured ${report.ensured}, notified ${report.notified}, started ${report.started}` +
+                (report.errors.length ? ` (errors: ${report.errors.join("; ")})` : ""),
+            );
+          }
+        } catch (err) {
+          console.error("[classes] cron failed:", err);
+        }
       }
     };
     const waitUntil = (ctx as { waitUntil?: (p: Promise<unknown>) => void } | null)?.waitUntil;

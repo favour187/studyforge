@@ -502,6 +502,24 @@ export async function handleMessage(
       return;
     }
 
+    case "rtc": {
+      // Voice signaling between two participants. Relay to the target
+      // connection ONLY — offers/answers/ICE must never fan out.
+      if (typeof raw.to !== "string" || !raw.to || !raw.data || typeof raw.data !== "object") {
+        return;
+      }
+      const target = [...transport.connections()].find((c) => c.userId === raw.to);
+      if (!target || target.id === conn.id) return;
+      target.send({
+        t: "rtc",
+        room: raw.room,
+        from: conn.userId,
+        fromName: conn.displayName,
+        data: raw.data,
+      });
+      return;
+    }
+
     case "focus": {
       const room = await roomRow(raw.room);
       const me = room ? await participantRow(raw.room, conn.userId) : null;

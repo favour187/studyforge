@@ -4,6 +4,8 @@ import * as React from "react";
 import Link from "next/link";
 import { sendRealtime, subscribeRealtime, useRealtimeStatus } from "@/lib/realtime-client";
 import type { RoomMessage, RoomState, ServerMessage, WriteAccess } from "@/realtime/types";
+import { useRoomAudio } from "@/lib/room-audio";
+import { Mic, MicOff, Volume2, VolumeX, GraduationCap } from "lucide-react";
 import { Whiteboard } from "@/components/whiteboard";
 import { Avatar, Badge, Button, Modal, Alert, Spinner } from "@/components/ui";
 import { cn, relativeTime } from "@/lib/utils";
@@ -30,6 +32,7 @@ export function RoomWorkspace({
   isHost,
   currentUserId,
   roomCode,
+  aiClass,
 }: {
   roomId: string;
   initialState: RoomState;
@@ -39,7 +42,10 @@ export function RoomWorkspace({
   isHost: boolean;
   currentUserId: string;
   roomCode: string;
+  /** Set when this room is a live AI teacher class. */
+  aiClass?: { teacherName: string; subjectName: string; topic: string; status: string } | null;
 }) {
+  const ai = aiClass ?? null;
   const status = useRealtimeStatus();
   const [state, setState] = React.useState<RoomState>(initialState);
   const [tab, setTab] = React.useState<Tab>("board");
@@ -48,6 +54,8 @@ export function RoomWorkspace({
   const [focusOpen, setFocusOpen] = React.useState(false);
   const [degraded, setDegraded] = React.useState(false);
   const [askSent, setAskSent] = React.useState(false);
+  const [teaching, setTeaching] = React.useState<{ heading: string; speech: string; position: number } | null>(null);
+  const [classLive, setClassLive] = React.useState(ai?.status === "live");
   /** Desktop only — collapse the chat to give the board the full width. */
   const [sidebarOpen, setSidebarOpen] = React.useState(true);
 
@@ -63,6 +71,29 @@ export function RoomWorkspace({
   const pendingWriters = isHost
     ? state.participants.filter((p) => p.writeAccess === "requested")
     : [];
+
+  const onlineIds = state.participants.filter((p) => p.online).map((p) => p.userId);
+  const voice = useRoomAudio(roomId, currentUserId, onlineIds);
+
+  /** The teacher's voice — prefer a Nigerian English device voice. */
+  const speak = React.useCallback((text: string) => {
+    if (typeof window === "undefined" || !window.speechSynthesis) return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    const voices = window.speechSynthesis.getVoices();
+    const score = (v: SpeechSynthesisVoice) => {
+      const n = `${v.name} ${v.lang}`.toLowerCase();
+      if (n.includes("en-ng") || n.includes("nigeria")) return 100;
+      if (n.includes("en-gh") || n.includes("en-ke") || n.includes("en-za")) return 70;
+      if (n.includes("en-gb") || n.includes("british")) return 50;
+      return 10;
+    };
+    const v = [...voices].sort((a, b) => score(b) - score(a))[0];
+    if (v) u.voice = v;
+    u.lang = v?.lang || "en-NG";
+    u.rate = 0.97;
+    window.speechSynthesis.speak(u);
+  }, []);
 
   // ------------------------------------------------------------ live updates
   React.useEffect(() => {
@@ -110,6 +141,65 @@ export function RoomWorkspace({
             focusedQuestion: msg.question ?? null,
           }));
           break;
+
+        case "teacher_segment": {
+          if (msg.room !== roomId) break;
+          setTeaching({ heading: msg.heading, speech: msg.speech, position: msg.position });
+          setClassLive(true);
+          speak(msg.speech);
+          // subtle transcript line so the class is readable, not chat-driven
+          setState((prev) => ({
+            ...prev,
+            messages: [
+              ...prev.messages,
+              {
+                id: `ai-${msg.classId}-${msg.position}-${Date.now()}`,
+                roomId,
+                userId: null,
+                displayName: msg.teacherName,
+                avatarUrl: null,
+                kind: "system",
+                body: msg.speech.slice(0, 400),
+                payload: { aiTeacher: true },
+                createdAt: new Date().toISOString(),
+              } satisfies RoomMessage,
+            ],
+          }));
+          break;
+        }
+
+        case "class_started": {
+          if (msg.room !== roomId) break;
+          setClassLive(true);
+          setTeaching(null);
+          speak(`${msg.teacherName} is here. Today's class: ${msg.topic}. Listen well.`);
+          break;
+        }
+
+        case "class_ended": {
+          if (msg.room !== roomId) break;
+          setClassLive(false);
+          setTeaching(null);
+          if (typeof window !== "undefined" && window.speechSynthesis) window.speechSynthesis.cancel();
+          setState((prev) => ({
+            ...prev,
+            messages: [
+              ...prev.messages,
+              {
+                id: `ai-end-${msg.classId}`,
+                roomId,
+                userId: null,
+                displayName: "AI Teacher",
+                avatarUrl: null,
+                kind: "system",
+                body: "Class ended. Replay the board, or ask more questions in chat.",
+                payload: { aiTeacher: true },
+                createdAt: new Date().toISOString(),
+              } satisfies RoomMessage,
+            ],
+          }));
+          break;
+        }
 
         case "write_access": {
           if (msg.room !== roomId) break;
@@ -234,6 +324,40 @@ export function RoomWorkspace({
 
   return (
     <div className="mx-auto max-w-[1500px]">
+      {(classLive || teaching) && (
+        <div className="flex flex-wrap items-center gap-3 rounded-card border border-accent/40 bg-accent/5 p-3.5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-white">
+            <GraduationCap className="h-5 w-5" aria-hidden />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold">{ai?.teacherName ?? "AI Teacher"} is teaching</span>
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-accent">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" aria-hidden />
+                {teaching ? `Part ${teaching.position} · ${teaching.heading}` : classLive ? "Class in progress" : ""}
+              </span>
+            </span>
+            {teaching ? (
+              <span className="mt-0.5 block truncate text-xs text-ink-muted">{teaching.speech.slice(0, 140)}…</span>
+            ) : ai ? (
+              <span className="mt-0.5 block text-xs text-ink-muted">
+                {ai.subjectName} · {ai.topic} — the teacher speaks and writes on the board. Ask questions in chat; she
+                answers out loud.
+              </span>
+            ) : null}
+          </span>
+        </div>
+      )}
+      {voice.needListen ? (
+        <button type="button" className="btn btn-secondary btn-sm w-full" onClick={voice.armPlayback}>
+          <Volume2 className="h-4 w-4" aria-hidden />
+          Tap to hear the room
+        </button>
+      ) : null}
+      {voice.error ? (
+        <p className="text-xs text-danger">{voice.error}</p>
+      ) : null}
+
       {/* ---------------------------------------------------------- header */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
@@ -273,6 +397,42 @@ export function RoomWorkspace({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Room voice — every room supports talking */ }
+          <div className="flex items-center gap-1.5">
+            {!voice.joined ? (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={voice.join}
+                disabled={voice.joining}
+                title="Join room voice — talk and listen"
+              >
+                <Mic className="h-4 w-4" aria-hidden />
+                {voice.joining ? "Connecting…" : "Join voice"}
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className={cn("btn btn-sm", voice.muted ? "btn-secondary" : "btn-primary")}
+                  onClick={voice.toggleMute}
+                  title={voice.muted ? "Unmute my microphone" : "Mute my microphone"}
+                >
+                  {voice.muted ? <MicOff className="h-4 w-4" aria-hidden /> : <Mic className="h-4 w-4" aria-hidden />}
+                  {voice.muted ? "Muted" : "Mic on"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={voice.leave}
+                  title="Leave room voice"
+                >
+                  <VolumeX className="h-4 w-4" aria-hidden />
+                  Leave
+                </button>
+              </>
+            )}
+          </div>
           <Button variant="secondary" size="sm" onClick={() => setFocusOpen(true)} disabled={!isHost}>
             <Target className="h-4 w-4" aria-hidden />
             Focus question

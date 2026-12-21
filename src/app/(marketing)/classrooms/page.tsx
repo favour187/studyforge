@@ -28,8 +28,10 @@ export default async function ClassroomsHub() {
         <h1 className="text-3xl font-bold tracking-tight">AI classrooms, free for everybody</h1>
         <p className="mt-3 max-w-2xl text-ink-muted">
           A Nigerian AI teacher that <strong>speaks</strong> — in Nigerian English — and{" "}
-          <strong>writes on the chalkboard</strong> as the lesson goes. Join any class, learn at your own pace, and
-          ask the teacher your questions. No sign-in needed to learn.
+          <strong>writes on the chalkboard</strong> as the lesson goes. Learn at your own pace below, or join a{" "}
+          <strong>live AI class in the study Rooms</strong> — the teacher teaches at a scheduled time, with room
+          voice and a live chalkboard, and answers your questions out loud. No sign-in needed for the
+          self-paced lessons.
         </p>
         <div className="mt-4 flex flex-wrap gap-3 text-sm text-ink-muted">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1">

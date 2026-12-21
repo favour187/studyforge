@@ -60,14 +60,25 @@ export default async function RoomPage({ params }: { params: Promise<{ id: strin
   const state = await loadRoomState(id, user.id);
   if (!state) notFound();
 
+  // Live AI teacher class attached to this room?
+  const aiClass = await queryOne<{ teacher_name: string; subject_name: string; topic: string; status: string }>(
+    `SELECT teacher_name, subject_name, topic, status FROM ai_classes WHERE room_id = ?1 AND status != 'ended'`,
+    [id],
+  );
+
   return (
     <RoomWorkspace
       roomId={id}
       initialState={state}
-      canChat={isActiveMember || isOwner}
+      canChat={isActiveMember || isOwner || Boolean(aiClass)}
       isHost={isHost}
       currentUserId={user.id}
       roomCode={room.code}
+      aiClass={
+        aiClass
+          ? { teacherName: aiClass.teacher_name, subjectName: aiClass.subject_name, topic: aiClass.topic, status: aiClass.status }
+          : null
+      }
     />
   );
 }
