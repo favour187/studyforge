@@ -66,6 +66,8 @@ export const profileUpdateSchema = z.object({
   examIds: z.array(z.string().uuid()).min(1).max(8).optional(),
   goals: z.array(z.string().trim().min(1).max(160)).max(5).optional(),
   timezone: z.string().trim().max(60).optional(),
+  /** Daily study digest email (in-app notification always on). */
+  emailNotify: z.boolean().optional(),
   avatarUrl: z.string().url().max(500).nullable().optional(),
 });
 

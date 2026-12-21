@@ -94,9 +94,9 @@ async function runSyncbackInner(trigger: string, report: SyncReport): Promise<Sy
       table: "profiles",
       key: "user_id",
       order: "created_at",
-      columns: ["user_id", "display_name", "avatar_url", "bio", "exam_track", "academic_level", "goals", "subjects", "onboarded", "locale", "timezone", "streak_days", "focus_minutes", "experience", "last_active_on", "created_at", "updated_at"],
-      merge: `INSERT OR IGNORE INTO profiles (user_id, display_name, avatar_url, bio, exam_track, academic_level, goals, subjects, onboarded, locale, timezone, streak_days, focus_minutes, experience, last_active_on, created_at, updated_at)
-                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)`,
+      columns: ["user_id", "display_name", "avatar_url", "bio", "exam_track", "academic_level", "goals", "subjects", "onboarded", "locale", "timezone", "streak_days", "focus_minutes", "experience", "last_active_on", "email_notify", "created_at", "updated_at"],
+      merge: `INSERT OR IGNORE INTO profiles (user_id, display_name, avatar_url, bio, exam_track, academic_level, goals, subjects, onboarded, locale, timezone, streak_days, focus_minutes, experience, last_active_on, email_notify, created_at, updated_at)
+                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)`,
     },
     {
       table: "sessions",
@@ -259,11 +259,12 @@ async function runSyncbackInner(trigger: string, report: SyncReport): Promise<Sy
       table: "notifications",
       key: "id",
       order: "created_at",
-      columns: ["id", "user_id", "type", "title", "body", "href", "data", "read_at", "created_at"],
-      merge: `INSERT INTO notifications (id, user_id, type, title, body, href, data, read_at, created_at)
-                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)
+      columns: ["id", "user_id", "type", "title", "body", "href", "data", "read_at", "emailed_at", "created_at"],
+      merge: `INSERT INTO notifications (id, user_id, type, title, body, href, data, read_at, emailed_at, created_at)
+                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
                 ON CONFLICT (id) DO UPDATE SET
-                  read_at = COALESCE(notifications.read_at, excluded.read_at)`,
+                  read_at = COALESCE(notifications.read_at, excluded.read_at),
+                  emailed_at = COALESCE(notifications.emailed_at, excluded.emailed_at)`,
     },
     {
       table: "content_reports",

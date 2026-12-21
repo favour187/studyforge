@@ -15,6 +15,8 @@ const updateSchema = z.object({
   examIds: z.array(z.string().uuid()).min(1).max(8).optional(),
   academicLevel: z.string().max(40).nullable().optional(),
   goals: z.array(z.string().max(120)).max(10).optional(),
+  /** Daily study digest email (in-app notification always on). */
+  emailNotify: z.boolean().optional(),
 });
 
 export const GET = handler(async () => {
@@ -32,10 +34,11 @@ export const GET = handler(async () => {
     streak_days: number;
     locale: string;
     timezone: string;
+    email_notify: number;
     created_at: Date;
   }>(
     `SELECT display_name, avatar_url, bio, exam_track, exam_ids, academic_level,
-            goals, streak_days, locale, timezone, created_at
+            goals, streak_days, locale, timezone, email_notify, created_at
        FROM profiles WHERE user_id = ?1`,
     [user.id],
   );
@@ -93,6 +96,7 @@ export const GET = handler(async () => {
           streakDays: profile.streak_days,
           locale: profile.locale,
           timezone: profile.timezone,
+          emailNotify: profile.email_notify === 1,
           memberSince: profile.created_at,
         }
       : null,
@@ -140,6 +144,7 @@ export const PUT = handler(async (req: NextRequest) => {
         exam_ids       = COALESCE(?10, exam_ids),
         academic_level = COALESCE(?8, academic_level),
         goals          = COALESCE(?9, goals),
+        email_notify   = COALESCE(?11, email_notify),
         updated_at     = datetime('now')
       WHERE user_id = ?1
       RETURNING display_name`,
@@ -154,6 +159,7 @@ export const PUT = handler(async (req: NextRequest) => {
       body.academicLevel ?? null,
       body.goals ? JSON.stringify(body.goals) : null,
       body.examIds ? JSON.stringify(body.examIds) : null,
+      body.emailNotify === undefined ? null : body.emailNotify ? 1 : 0,
     ],
   );
   if (!updated) throw new HttpError(404, "Profile not found.", "not_found");

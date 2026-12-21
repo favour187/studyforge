@@ -66,6 +66,13 @@ export default {
         } catch (err) {
           console.error("[room-ai] cron failed:", err);
         }
+        // 3. Study digest (in-app + email) during its 15-16h UTC window.
+        try {
+          const { runStudyDigest } = await import("./src/lib/email-notifications");
+          await runStudyDigest();
+        } catch (err) {
+          console.error("[digest] cron failed:", err);
+        }
       }
     };
     const waitUntil = (ctx as { waitUntil?: (p: Promise<unknown>) => void } | null)?.waitUntil;

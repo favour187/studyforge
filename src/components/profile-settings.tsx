@@ -441,6 +441,7 @@ export function SettingsClient() {
 
   const [locale, setLocale] = React.useState("en-NG");
   const [timezone, setTimezone] = React.useState("Africa/Lagos");
+  const [emailNotify, setEmailNotify] = React.useState(true);
 
   const [currentPassword, setCurrentPassword] = React.useState("");
   const [newPassword, setNewPassword] = React.useState("");
@@ -459,6 +460,7 @@ export function SettingsClient() {
         setData(d);
         setLocale(d.locale);
         setTimezone(d.timezone);
+        setEmailNotify(d.emailNotify !== false);
       } catch (e) {
         setError(e instanceof Error ? e.message : "Could not load settings.");
       } finally {
@@ -475,7 +477,7 @@ export function SettingsClient() {
       const res = await fetch("/api/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ locale, timezone }),
+        body: JSON.stringify({ locale, timezone, emailNotify }),
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -610,6 +612,22 @@ export function SettingsClient() {
             </Select>
           </Field>
         </div>
+        <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-card border border-line bg-canvas p-3.5">
+          <input
+            type="checkbox"
+            checked={emailNotify}
+            onChange={(e) => setEmailNotify(e.target.checked)}
+            className="mt-0.5 h-4 w-4 accent-[#4338CA]"
+            aria-label="Email me a daily study digest"
+          />
+          <span>
+            <span className="block text-sm font-medium">Email me a daily study digest</span>
+            <span className="mt-0.5 block text-xs leading-relaxed text-ink-muted">
+              One email a day (around 4pm): today's tasks, overdue work, and anything important
+              you haven't read. The in-app notification always stays on.
+            </span>
+          </span>
+        </label>
         <div className="mt-4 flex justify-end">
           <Button onClick={savePrefs} loading={saving}>
             <Save className="h-4 w-4" />
