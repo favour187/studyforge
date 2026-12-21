@@ -76,6 +76,20 @@ export const passwordChangeSchema = z.object({
   newPassword: passwordSchema,
 });
 
+/** AI practice set generation — grounded, rate-limited, labelled AI. */
+export const practiceGenerateSchema = z.object({
+  examId: z.string().uuid(),
+  subjectId: z.string().uuid(),
+  /** Optional year to style the questions on (null = most recent). */
+  year: z.number().int().min(1988).max(2100).nullable().optional(),
+  count: z.number().int().min(3).max(15).default(8),
+});
+
+export const practiceAnswerSchema = z.object({
+  questionId: z.string().uuid(),
+  label: z.string().regex(/^[A-E]$/),
+});
+
 /** Step 1 of the reset flow: which account should we mail a link to? */
 export const forgotPasswordSchema = z.object({
   email: z

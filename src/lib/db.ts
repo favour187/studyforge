@@ -17,6 +17,7 @@ export type QueryResultRow = Record<string, unknown>;
 const JSON_COLUMNS = new Set([
   "goals",
   "subjects",
+  "options",
   "metadata",
   "settings",
   "payload",

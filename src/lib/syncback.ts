@@ -330,6 +330,26 @@ async function runSyncbackInner(trigger: string, report: SyncReport): Promise<Sy
                   time_used_seconds = excluded.time_used_seconds`,
     },
     {
+      table: "ai_practice_sets",
+      key: "id",
+      order: "created_at",
+      columns: ["id", "user_id", "exam_id", "subject_id", "year", "total", "answered", "correct", "status", "created_at"],
+      merge: `INSERT INTO ai_practice_sets (id, user_id, exam_id, subject_id, year, total, answered, correct, status, created_at)
+                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
+                ON CONFLICT (id) DO UPDATE SET
+                  answered = max(ai_practice_sets.answered, excluded.answered),
+                  correct = max(ai_practice_sets.correct, excluded.correct),
+                  status = CASE WHEN excluded.status = 'completed' THEN excluded.status ELSE ai_practice_sets.status END`,
+    },
+    {
+      table: "ai_practice_questions",
+      key: "id",
+      order: "created_at",
+      columns: ["id", "set_id", "position", "stem", "options", "correct_label", "explanation", "answered_label", "is_correct", "answered_at", "created_at"],
+      merge: `INSERT OR IGNORE INTO ai_practice_questions (id, set_id, position, stem, options, correct_label, explanation, answered_label, is_correct, answered_at, created_at)
+                VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)`,
+    },
+    {
       table: "attempt_answers",
       key: "id",
       order: "created_at",

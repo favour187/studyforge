@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { getCurrentUser } from "@/lib/auth";
 import { getExamBySlug, listSubjects, listTopics } from "@/lib/exams";
+import { queryOne } from "@/lib/db";
 import { SubjectPracticePanel } from "@/components/subject-practice";
 import { Badge, ProgressBar } from "@/components/ui";
 import { ArrowLeft } from "lucide-react";
@@ -24,6 +25,16 @@ export default async function SubjectPage({
   const found = subjects.find((s) => s.slug === subjectSlug);
   if (!found) notFound();
   const subject = { ...found, question_count: found.question_count ?? 0 };
+  const yearRow = await queryOne<{ min_y: number | null; max_y: number | null }>(
+    `SELECT min(year) AS min_y, max(year) AS max_y FROM questions WHERE subject_id = ?1 AND year IS NOT NULL`,
+    [subject.id],
+  );
+  const years =
+    yearRow?.min_y && yearRow?.max_y
+      ? yearRow.min_y === yearRow.max_y
+        ? String(yearRow.min_y)
+        : `${yearRow.min_y}–${yearRow.max_y}`
+      : null;
   const topics = (await listTopics(subject.id, user.id)).map((t) => ({
     ...t,
     question_count: t.question_count ?? 0,
@@ -106,7 +117,7 @@ export default async function SubjectPage({
         </p>
       </div>
 
-      <SubjectPracticePanel exam={exam} subject={subject} topics={topics} />
+      <SubjectPracticePanel exam={exam} subject={{ ...subject, years }} topics={topics} />
     </div>
   );
 }

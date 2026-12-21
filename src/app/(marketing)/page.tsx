@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 
 const EXAMS = [
-  { slug: "jamb", name: "JAMB / UTME", note: "4 subjects · 180 min" },
+  { slug: "jamb", name: "JAMB / UTME", note: "4 subjects · 2 hours" },
   { slug: "waec", name: "WAEC", note: "9 subjects · full papers" },
   { slug: "neco", name: "NECO", note: "Past questions & theory" },
   { slug: "nabteb", name: "NABTEB", note: "Trade & general subjects" },

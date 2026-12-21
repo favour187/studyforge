@@ -1,13 +1,26 @@
 "use client";
 
 import * as React from "react";
-import { Badge, Button, ProgressBar, Alert } from "@/components/ui";
+import { useRouter } from "next/navigation";
+import { Badge, Button, ProgressBar, Alert, Modal } from "@/components/ui";
 import { StartAttemptModal } from "@/components/start-attempt";
-import { Play, Layers, Bookmark, CheckCircle2 } from "lucide-react";
+import { Play, Layers, Bookmark, CheckCircle2, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 type Exam = { id: string; slug: string; name: string; duration_minutes: number; default_question_count: number };
-type Subject = { id: string; slug: string; name: string; colour: string; question_count?: number; is_compulsory: boolean };
+type Subject = {
+  id: string;
+  slug: string;
+  name: string;
+  colour: string;
+  question_count?: number;
+  is_compulsory: boolean;
+  /** e.g. "2016–2026" — real year coverage of this subject's bank. */
+  years?: string | null;
+};
+
+/** Style-year choices for the AI generator (recent years first). */
+const YEARS = Array.from({ length: 11 }, (_, i) => 2026 - i);
 type Topic = {
   id: string;
   name: string;
@@ -29,6 +42,38 @@ export function SubjectPracticePanel({
   const [bookmarking, setBookmarking] = React.useState(false);
   const [bookmarked, setBookmarked] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [aiOpen, setAiOpen] = React.useState(false);
+  const [aiCount, setAiCount] = React.useState(8);
+  const [aiYear, setAiYear] = React.useState<number | "auto">("auto");
+  const [generating, setGenerating] = React.useState(false);
+  const router = useRouter();
+
+  async function generateAiSet() {
+    setGenerating(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/practice/generate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          examId: exam.id,
+          subjectId: subject.id,
+          count: aiCount,
+          ...(aiYear === "auto" ? {} : { year: aiYear }),
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { setId?: string; error?: string };
+      if (!res.ok || !data.setId) {
+        setError(data.error ?? "The AI could not write questions just now — try again.");
+        setGenerating(false);
+        return;
+      }
+      router.push(`/practice/${data.setId}`);
+    } catch {
+      setError("Network problem — check your connection and try again.");
+      setGenerating(false);
+    }
+  }
 
   async function bookmarkWeakQuestions() {
     setBookmarking(true);
@@ -67,6 +112,10 @@ export function SubjectPracticePanel({
           <Button size="sm" onClick={() => setOpen(true)}>
             <Play className="h-4 w-4" aria-hidden />
             Start mixed practice
+          </Button>
+          <Button size="sm" variant="secondary" onClick={() => setAiOpen(true)}>
+            <Sparkles className="h-4 w-4" aria-hidden />
+            AI practice set
           </Button>
           <Button
             size="sm"
@@ -150,6 +199,57 @@ export function SubjectPracticePanel({
         subjects={[subject]}
         presetSubjectId={subject.id}
       />
+
+      <Modal open={aiOpen} onClose={() => setAiOpen(false)} title="AI practice set">
+        <div className="space-y-4">
+          <p className="text-sm leading-relaxed text-ink-muted">
+            StudyForge AI writes brand-new practice questions in the style of real {exam.name}{" "}
+            {subject.name} past questions{subject.years ? ` (${subject.years})` : ""} — matched difficulty,
+            same syllabus, every answer explained. Always labelled AI-generated; the real bank stays untouched.
+          </p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block">
+              <span className="text-sm font-medium">Questions</span>
+              <select
+                value={aiCount}
+                onChange={(e) => setAiCount(Number(e.target.value))}
+                className="field mt-1.5"
+                aria-label="Number of questions"
+              >
+                {[5, 8, 10, 15].map((n) => (
+                  <option key={n} value={n}>
+                    {n} questions
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-sm font-medium">Style it on</span>
+              <select
+                value={String(aiYear)}
+                onChange={(e) => setAiYear(e.target.value === "auto" ? "auto" : Number(e.target.value))}
+                className="field mt-1.5"
+                aria-label="Year to style questions on"
+              >
+                <option value="auto">Most recent paper</option>
+                {YEARS.map((y) => (
+                  <option key={y} value={y}>
+                    {y} paper
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <Button onClick={generateAiSet} loading={generating} className="w-full" size="lg">
+            <Sparkles className="h-4 w-4" aria-hidden />
+            {generating ? "Writing your questions…" : "Generate practice set"}
+          </Button>
+          <p className="text-xs text-ink-faint">
+            AI questions are practice material, not real past questions. Nothing replaces drilling the
+            actual papers.
+          </p>
+        </div>
+      </Modal>
     </div>
   );
 }
