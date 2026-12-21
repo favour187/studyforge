@@ -508,7 +508,7 @@ export default function LandingPage() {
             </div>
             <nav className="grid grid-cols-2 gap-x-10 gap-y-2 text-sm sm:grid-cols-3" aria-label="Footer">
               {[
-                ["Product", [["Features", "#features"], ["Examinations", "#exams"], ["Help & FAQ", "/help"]]],
+                ["Product", [["Features", "#features"], ["Past questions", "/past-questions"], ["Help & FAQ", "/help"]]],
                 ["Account", [["Log in", "/login"], ["Create account", "/register"]]],
                 ["Contact", [["support@studyforge.xyz", "mailto:support@studyforge.xyz"], ["hello@studyforge.xyz", "mailto:hello@studyforge.xyz"], ["security@studyforge.xyz", "mailto:security@studyforge.xyz"]]],
               ].map(([title, links]) => (

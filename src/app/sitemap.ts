@@ -1,18 +1,49 @@
 import type { MetadataRoute } from "next";
+import { listPublicExams, listPublicSubjects } from "@/lib/public-bank";
 
 /**
- * Public, indexable routes only — everything under (app) sits behind auth
- * and would waste Google's crawl budget. Exam/subject hubs become public
- * content pages later; they get added here the day they ship.
+ * Public, indexable routes. Everything under (app) sits behind auth and
+ * would waste Google's crawl budget. /past-questions pages are the organic
+ * search surface: hub + every exam + every subject, with live counts.
+ *
+ * DB failure degrades to the static route list — a sitemap that is briefly
+ * smaller is better than a 500 that drops every URL from Google's queue.
  */
 const BASE = "https://studyforge.xyz";
 
-export default function sitemap(): MetadataRoute.Sitemap {
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const now = new Date();
-  return [
+  const routes: MetadataRoute.Sitemap = [
     { url: BASE, lastModified: now, changeFrequency: "weekly", priority: 1 },
+    { url: `${BASE}/past-questions`, lastModified: now, changeFrequency: "daily", priority: 0.9 },
     { url: `${BASE}/help`, lastModified: now, changeFrequency: "monthly", priority: 0.6 },
-    { url: `${BASE}/login`, lastModified: now, changeFrequency: "yearly", priority: 0.3 },
     { url: `${BASE}/register`, lastModified: now, changeFrequency: "yearly", priority: 0.5 },
+    { url: `${BASE}/login`, lastModified: now, changeFrequency: "yearly", priority: 0.3 },
   ];
+  try {
+    const exams = await listPublicExams();
+    for (const e of exams) {
+      routes.push({
+        url: `${BASE}/past-questions/${e.slug}`,
+        lastModified: now,
+        changeFrequency: "weekly",
+        priority: 0.8,
+      });
+      const subjects = await listPublicSubjects(e.id, 60);
+      for (const s of subjects) {
+        routes.push({
+          url: `${BASE}/past-questions/${e.slug}/${s.slug}`,
+          lastModified: now,
+          changeFrequency: "weekly",
+          priority: 0.7,
+        });
+      }
+    }
+  } catch {
+    /* DB unavailable — static routes still ship */
+  }
+  return routes;
 }
