@@ -70,6 +70,9 @@ await measure("EXAMS LIST  /exams", `${BASE}/exams`);
 await measure("EXAM PAGE   /exams/waec (click)", `**/exams/waec**`, { click: 'a[href="/exams/waec"]' });
 await measure("SUBJECT     /exams/waec/… (click first subject)", `**/exams/waec/*`, { click: 'a[href*="/exams/waec/"]:not([href$="/exams/waec"]) >> nth=0' });
 
+await measure("REVISIT 1 /exams (service worker warm)", `${BASE}/exams`);
+await measure("REVISIT 2 /exams (cache fully warm)", `${BASE}/exams`);
+
 console.log("\nRequests over Slow-3G (non-static, then biggest):");
 const totalBytes = requests.reduce((s, r) => s + r.size, 0);
 console.log(`  total transferred: ${(totalBytes / 1024).toFixed(0)} KB across ${requests.length} requests`);
