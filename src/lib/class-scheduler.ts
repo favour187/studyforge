@@ -123,16 +123,21 @@ async function ensureUpcomingClasses(): Promise<number> {
 
     // One flaky generation must never abort the other days.
     try {
-      // Rotate the subject: prefer one that has no class scheduled yet,
-      // then the least recently scheduled.
-      const last = await query<{ subject_name: string; latest: string }>(
-        `SELECT subject_name, max(starts_at) AS latest FROM ai_classes GROUP BY subject_name ORDER BY latest ASC`,
+      // Rotate subjects deterministically: fewest classes booked so far,
+      // then least-recently scheduled, then bank order. A bad rotation here
+      // books a week of one subject — exactly what happened with v1.
+      const counts = await query<{ subject_name: string; n: number; latest: string }>(
+        `SELECT subject_name, COUNT(*) AS n, MAX(starts_at) AS latest FROM ai_classes GROUP BY subject_name`,
       );
-      const scheduled = new Set(last.map((r) => r.subject_name));
-      const subject =
-        bank.find((b) => !scheduled.has(b.subjectName)) ??
-        bank.find((b) => b.subjectName === last[0]?.subject_name) ??
-        bank[0];
+      const stat = new Map(counts.map((r) => [r.subject_name, r]));
+      const subject = [...bank]
+        .map((b, i) => ({ b, i, n: stat.get(b.subjectName)?.n ?? 0, latest: stat.get(b.subjectName)?.latest ?? "" }))
+        .sort(
+          (x, y) =>
+            x.n - y.n ||
+            (x.latest < y.latest ? -1 : x.latest > y.latest ? 1 : 0) ||
+            x.i - y.i,
+        )[0].b;
       const topic = subject.topics[Math.floor(Math.random() * subject.topics.length)];
 
       const script = await generateLessonScript(subject.subjectName, topic);
@@ -217,6 +222,41 @@ async function startDueClasses(): Promise<number> {
   return started;
 }
 
+/**
+ * Redistribute the future schedule across subjects (admin action):
+ * deletes every future scheduled class together with its room, then rebooks
+ * the week with the rotation above. Rooms of classes that already RAN are
+ * kept — their boards hold the lesson that was taught.
+ */
+export async function rebookScheduledClasses(): Promise<{ removed: number; created: number }> {
+  const rows = await query<{ id: string; room_id: string }>(
+    `SELECT id, room_id FROM ai_classes WHERE status = 'scheduled' ORDER BY starts_at`,
+  );
+  for (const c of rows) {
+    await execute(`DELETE FROM ai_classes WHERE id = ?1`, [c.id]);
+    try {
+      await execute(`DELETE FROM room_participants WHERE room_id = ?1`, [c.room_id]);
+      await execute(`DELETE FROM room_messages WHERE room_id = ?1`, [c.room_id]);
+      await execute(
+        `DELETE FROM whiteboard_events WHERE doc_id IN (SELECT id FROM whiteboard_documents WHERE room_id = ?1)`,
+        [c.room_id],
+      );
+      await execute(`DELETE FROM whiteboard_documents WHERE room_id = ?1`, [c.room_id]);
+      await execute(`DELETE FROM study_rooms WHERE id = ?1`, [c.room_id]);
+    } catch {
+      /* class row is gone; room cleanup is best-effort */
+    }
+  }
+  let created = 0;
+  // ensureUpcomingClasses books at most 3 per pass — loop until the week is full.
+  for (let i = 0; i < 5; i++) {
+    const n = await ensureUpcomingClasses();
+    created += n;
+    if (n === 0) break;
+  }
+  return { removed: rows.length, created };
+}
+
 /** Push one class's script into the DO. Returns true when started. */
 export async function startClass(classId: string): Promise<boolean> {
   const c = await queryOne<{
@@ -234,8 +274,21 @@ export async function startClass(classId: string): Promise<boolean> {
   try {
     segments = (JSON.parse(c.script) as { segments?: unknown[] }).segments ?? [];
   } catch {
-    return false;
+    segments = [];
   }
+  if (!segments.length) {
+    // Script missing or unusable — write it fresh now rather than lose the class.
+    try {
+      const script = await generateLessonScript(c.subject_name, c.topic);
+      if (script.segments.length) {
+        segments = script.segments;
+        await execute(`UPDATE ai_classes SET script = ?2 WHERE id = ?1`, [c.id, JSON.stringify(script)]);
+      }
+    } catch {
+      return false;
+    }
+  }
+  if (!segments.length) return false;
 
   const sent = await callRealtimeClassStart({
     classId: c.id,

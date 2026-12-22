@@ -5,7 +5,7 @@ import Link from "next/link";
 import { sendRealtime, subscribeRealtime, useRealtimeStatus } from "@/lib/realtime-client";
 import type { RoomMessage, RoomState, ServerMessage, WriteAccess } from "@/realtime/types";
 import { useRoomAudio } from "@/lib/room-audio";
-import { Mic, MicOff, Volume2, VolumeX, GraduationCap } from "lucide-react";
+import { Mic, MicOff, Volume2, VolumeX, GraduationCap, RotateCcw } from "lucide-react";
 import { Whiteboard } from "@/components/whiteboard";
 import { Avatar, Badge, Button, Modal, Alert, Spinner } from "@/components/ui";
 import { cn, relativeTime } from "@/lib/utils";
@@ -56,6 +56,8 @@ export function RoomWorkspace({
   const [askSent, setAskSent] = React.useState(false);
   const [teaching, setTeaching] = React.useState<{ heading: string; speech: string; position: number } | null>(null);
   const [classLive, setClassLive] = React.useState(ai?.status === "live");
+  const [replaying, setReplaying] = React.useState(false);
+  const [replayError, setReplayError] = React.useState<string | null>(null);
   /** Desktop only — collapse the chat to give the board the full width. */
   const [sidebarOpen, setSidebarOpen] = React.useState(true);
 
@@ -322,8 +324,51 @@ export function RoomWorkspace({
   const mobileShowAside = tab === "chat" || tab === "people";
   const effectiveSide: "chat" | "people" = tab === "people" ? "people" : tab === "chat" ? "chat" : sideTab;
 
+  async function replayClass() {
+    setReplaying(true);
+    setReplayError(null);
+    try {
+      const res = await fetch("/api/ai-classes/replay", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ roomId }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        setReplayError(data.error ?? "Could not start the replay — try again.");
+        setReplaying(false);
+        return;
+      }
+      // class_started arrives over the socket and lights the banner.
+    } catch {
+      setReplayError("Network problem — check your connection and try again.");
+    }
+    setReplaying(false);
+  }
+
   return (
     <div className="mx-auto max-w-[1500px]">
+      {ai?.status === "ended" && !classLive && !teaching && (
+        <div className="mb-3 flex flex-wrap items-center gap-3 rounded-card border border-line bg-surface p-3.5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
+            <RotateCcw className="h-5 w-5" aria-hidden />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold">
+              {ai.subjectName} — {ai.topic}
+            </span>
+            <span className="mt-0.5 block text-xs text-ink-muted">
+              This class has ended. Replay it and the teacher teaches it again — speaking and writing on the board,
+              live.
+            </span>
+            {replayError ? <span className="mt-1 block text-xs text-danger">{replayError}</span> : null}
+          </span>
+          <Button size="sm" onClick={replayClass} loading={replaying}>
+            <RotateCcw className="h-4 w-4" aria-hidden />
+            Replay lesson
+          </Button>
+        </div>
+      )}
       {(classLive || teaching) && (
         <div className="flex flex-wrap items-center gap-3 rounded-card border border-accent/40 bg-accent/5 p-3.5">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-white">

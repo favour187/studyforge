@@ -338,9 +338,9 @@ export class Realtime {
   /** The teacher writes the segment's board lines — persisted like any op. */
   private async emitSegment(run: ClassRun, seg: LessonSegment): Promise<void> {
     const ops: { type: string; payload: Record<string, unknown> }[] = [];
-    if (run.idx > 0) {
-      ops.push({ type: "clear", payload: { id: crypto.randomUUID(), type: "clear", author: run.aiUserId } });
-    }
+    // Always start the segment from a clean board — covers both a fresh
+    // class (stale room content) and a replayed one (previous run's board).
+    ops.push({ type: "clear", payload: { id: crypto.randomUUID(), type: "clear", author: run.aiUserId } });
     seg.board
       .filter((l) => l && l.trim())
       .slice(0, 9)

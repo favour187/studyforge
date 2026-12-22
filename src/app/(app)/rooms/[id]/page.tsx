@@ -61,8 +61,11 @@ export default async function RoomPage({ params }: { params: Promise<{ id: strin
   if (!state) notFound();
 
   // Live AI teacher class attached to this room?
+  // Live/scheduled first, else the most recent ended class — ended classes
+  // can be replayed on demand by anyone in the room.
   const aiClass = await queryOne<{ teacher_name: string; subject_name: string; topic: string; status: string }>(
-    `SELECT teacher_name, subject_name, topic, status FROM ai_classes WHERE room_id = ?1 AND status != 'ended'`,
+    `SELECT teacher_name, subject_name, topic, status FROM ai_classes
+      WHERE room_id = ?1 ORDER BY (status = 'ended') ASC, starts_at DESC LIMIT 1`,
     [id],
   );
 

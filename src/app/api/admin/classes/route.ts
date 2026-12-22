@@ -1,14 +1,14 @@
 import { NextRequest } from "next/server";
 import { handler, ok, readJson, HttpError, clientKey, rateLimit, rateLimitResponse } from "@/lib/api";
 import { queryOne, execute } from "@/lib/db";
-import { runClassScheduler, startClass } from "@/lib/class-scheduler";
+import { runClassScheduler, startClass, rebookScheduledClasses } from "@/lib/class-scheduler";
 import { z } from "zod";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
 
 const actionSchema = z.object({
-  action: z.enum(["pass", "force_start", "force_notify"]),
+  action: z.enum(["pass", "force_start", "force_notify", "rebook"]),
   classId: z.string().uuid().optional(),
 });
 
@@ -29,6 +29,11 @@ export const POST = handler(async (req: NextRequest) => {
 
   if (body.action === "pass") {
     return ok({ report: await runClassScheduler() });
+  }
+
+  if (body.action === "rebook") {
+    // Rebuild the future schedule across subjects (fixes a one-subject week).
+    return ok({ report: await rebookScheduledClasses() });
   }
 
   if (body.action === "force_notify") {

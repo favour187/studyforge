@@ -4,16 +4,25 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Modal, Button, Badge, Alert, Field, Input } from "@/components/ui";
 import { cn } from "@/lib/utils";
-import { Timer, Zap, Repeat, Rocket } from "lucide-react";
+import { Timer, Zap, Repeat, Rocket, Sparkles } from "lucide-react";
 
 type Exam = { id: string; slug: string; name: string; duration_minutes: number; default_question_count: number };
 type Subject = { id: string; name: string; colour: string; question_count?: number; is_compulsory: boolean };
+
+/** The next real exam cycle — AI predicted sets target it. */
+function nextExamYear(): number {
+  const now = new Date();
+  return now.getMonth() >= 6 ? now.getFullYear() + 1 : now.getFullYear();
+}
+const PREDICTED_YEAR = nextExamYear();
 
 const MODES = [
   { id: "cbt", label: "Timed CBT", note: "Exam conditions, countdown, auto-submit", icon: Timer },
   { id: "practice", label: "Practice", note: "Extra time, learn as you go", icon: Repeat },
   { id: "mock", label: "Mock exam", note: "Full length, strict marking", icon: Rocket },
+  { id: "ai", label: "AI predicted", note: `Brand-new questions for the ${PREDICTED_YEAR} paper`, icon: Sparkles },
 ] as const;
+
 
 export function StartAttemptModal({
   open,
@@ -58,6 +67,26 @@ export function StartAttemptModal({
     setLoading(true);
     setError(null);
     try {
+      if (mode === "ai") {
+        const res = await fetch("/api/practice/generate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            examId: exam.id,
+            subjectId: selected[0],
+            count: Math.min(count, 15),
+            year: PREDICTED_YEAR,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { setId?: string; error?: string };
+        if (!res.ok || !data.setId) {
+          setError(data.error ?? "The AI could not write questions just now — try again.");
+          setLoading(false);
+          return;
+        }
+        router.push(`/practice/${data.setId}`);
+        return;
+      }
       const res = await fetch("/api/attempts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -94,8 +123,12 @@ export function StartAttemptModal({
             Cancel
           </Button>
           <Button onClick={start} loading={loading} disabled={selected.length === 0}>
-            <Zap className="h-4 w-4" aria-hidden />
-            Start {count} questions
+            {mode === "ai" ? (
+              <Sparkles className="h-4 w-4" aria-hidden />
+            ) : (
+              <Zap className="h-4 w-4" aria-hidden />
+            )}
+            {mode === "ai" ? `Write my ${Math.min(count, 15)} questions` : `Start ${count} questions`}
           </Button>
         </>
       }
@@ -105,7 +138,7 @@ export function StartAttemptModal({
 
         <fieldset>
           <legend className="label">Mode</legend>
-          <div className="grid gap-2 sm:grid-cols-3">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {MODES.map((m) => {
               const active = mode === m.id;
               const Icon = m.icon;
@@ -164,14 +197,20 @@ export function StartAttemptModal({
           <Field
             label="Number of questions"
             htmlFor="count"
-            hint={available > 0 ? `${available} questions available in your selection` : "Select at least one subject"}
+            hint={
+              mode === "ai"
+                ? `AI writes up to 15 brand-new ${PREDICTED_YEAR} questions`
+                : available > 0
+                  ? `${available} questions available in your selection`
+                  : "Select at least one subject"
+            }
           >
             <Input
               id="count"
               type="number"
               min={5}
-              max={Math.max(5, Math.min(200, available || 5))}
-              value={count}
+              max={mode === "ai" ? 15 : Math.max(5, Math.min(200, available || 5))}
+              value={mode === "ai" ? Math.min(count, 15) : count}
               onChange={(e) => setCount(Number(e.target.value) || 5)}
             />
           </Field>
@@ -181,11 +220,17 @@ export function StartAttemptModal({
                 Time limit
               </p>
               <p className="mt-0.5 flex items-center gap-1.5 text-sm font-semibold">
-                <Timer className="h-4 w-4 text-primary" aria-hidden />
-                {mode === "practice"
-                  ? `${Math.max(exam.duration_minutes, 60)} minutes`
-                  : `${exam.duration_minutes} minutes`}
-                <Badge tone="neutral">{count} Qs</Badge>
+                {mode === "ai" ? (
+                  <Sparkles className="h-4 w-4 text-primary" aria-hidden />
+                ) : (
+                  <Timer className="h-4 w-4 text-primary" aria-hidden />
+                )}
+                {mode === "ai"
+                  ? `Studied on real ${PREDICTED_YEAR - 1} papers, labelled AI`
+                  : mode === "practice"
+                    ? `${Math.max(exam.duration_minutes, 60)} minutes`
+                    : `${exam.duration_minutes} minutes`}
+                <Badge tone="neutral">{mode === "ai" ? `${Math.min(count, 15)} Qs` : `${count} Qs`}</Badge>
               </p>
             </div>
           </div>
