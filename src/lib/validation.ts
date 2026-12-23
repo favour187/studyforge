@@ -82,7 +82,7 @@ export const practiceGenerateSchema = z.object({
   subjectId: z.string().uuid(),
   /** Optional year to style the questions on (null = most recent). */
   year: z.number().int().min(1988).max(2100).nullable().optional(),
-  count: z.number().int().min(3).max(15).default(8),
+  count: z.number().int().min(3).max(60).default(8),
 });
 
 export const practiceAnswerSchema = z.object({

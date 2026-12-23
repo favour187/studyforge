@@ -145,6 +145,7 @@ function systemPrompt(opts: {
     "- Match the difficulty, phrasing style, length and syllabus coverage of the samples. Distractors must be genuinely plausible, not jokes.",
     "- Every question carries a short explanation (2-4 sentences) of why the correct option is right, written for a senior-secondary student.",
     "- The stem must be self-contained and answerable without seeing the options first where possible.",
+    "- Write mathematics in PLAIN TEXT with unicode, exactly like real Nigerian papers: sin 30°, tan θ = 3/4, x² − 5x + 6 = 0, √2, π = 22/7. NEVER use LaTeX, backslash commands, markdown or \( \) delimiters.",
     "- Content must be accurate for the Nigerian senior secondary curriculum. If you are not sure of a fact, do not write that question.",
   ];
 
@@ -192,8 +193,30 @@ function systemPrompt(opts: {
   return lines.join("\n");
 }
 
+/** Models sometimes drift into LaTeX although told not to — normalise the
+ *  common forms to the plain-text style of the real papers. */
+function plainMath(s: string): string {
+  let t = s;
+  for (let i = 0; i < 3; i++) t = t.replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, "$1/$2");
+  const map: [RegExp, string][] = [
+    [/\\(?:left|right|\[|\]|\(|\))/g, ""],
+    [/\\sin\b/g, "sin"],
+    [/\\cos\b/g, "cos"],
+    [/\\tan\b/g, "tan"],
+    [/\\theta/g, "θ"],
+    [/\\pi/g, "π"],
+    [/\\times/g, "×"],
+    [/\\cdot/g, "·"],
+    [/\\sqrt\{([^{}]*)\}/g, "√($1)"],
+    [/\^\{?2\}?/g, "²"],
+    [/\^\{?3\}?/g, "³"],
+  ];
+  for (const [re, rep] of map) t = t.replace(re, rep as string);
+  return t.replace(/\s{2,}/g, " ").trim();
+}
+
 /** Parse the model output defensively: strip fences, validate each item. */
-export function parseGenerated(raw: string): GeneratedQuestion[] {
+export function parseGenerated(raw: string, max = 200): GeneratedQuestion[] {
   let text = raw.trim();
   const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/);
   if (fence) text = fence[1].trim();
@@ -233,12 +256,12 @@ export function parseGenerated(raw: string): GeneratedQuestion[] {
     // the correct label must exist among them.
     if (opts.length < 3 || !labels.includes(q.correctLabel.trim().toUpperCase().slice(0, 1))) continue;
     out.push({
-      stem: q.stem.trim().slice(0, 1200),
-      options: opts,
+      stem: plainMath(q.stem.trim()).slice(0, 1200),
+      options: opts.map((o) => ({ ...o, text: plainMath(o.text) })),
       correctLabel: q.correctLabel.trim().toUpperCase().slice(0, 1),
       explanation: typeof q.explanation === "string" ? q.explanation.trim().slice(0, 900) : "",
     });
-    if (out.length >= 15) break;
+    if (out.length >= max) break;
   }
   return out;
 }
@@ -303,38 +326,104 @@ export async function generatePracticeSet(
       : grounding.styledOn === year
         ? `Exam: ${exam.name} (${year})`
         : `Exam: ${exam.name} — TARGET the ${year} paper (no real ${year} paper exists yet; match the style of the ${grounding.styledOn ?? "most recent"} real paper below)`;
-  const userContent = [
-    yearLine,
-    `Subject: ${subject.name}`,
-    `Questions to write: ${input.count}`,
-    "",
-    grounding.stems.length
-      ? `SAMPLE REAL PAST QUESTIONS (style reference ONLY — do not copy):\n${grounding.stems
-          .map((s, i) => `${i + 1}. ${s}`)
-          .join("\n")}`
-      : "No samples available — write in the standard WAEC/NECO/JAMB objective style.",
-    "",
-    "Respond with the JSON object now.",
-  ].join("\n");
-
-  // N questions with explanations ≈ 300 tokens each, plus JSON overhead —
-  // the provider default (1200) truncates mid-JSON and wastes the call.
-  // LLMs occasionally emit unusable output; one silent retry absorbs that
-  // instead of showing the student an error.
-  let questions: GeneratedQuestion[] = [];
+  // A FULL paper (40-60 questions) cannot come out of one model response
+  // reliably — a single huge JSON truncates mid-string and the parse fails.
+  // So the paper is written in CHUNKS per call, each chunk told what has
+  // already been written, then assembled into one set. N questions with
+  // explanations ≈ 300 tokens each, plus JSON overhead — the provider
+  // default (1200) truncates mid-JSON and wastes the call.
+  const CHUNK = 12;
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().slice(0, 80);
+  const questions: GeneratedQuestion[] = [];
   let lastRaw = "";
-  for (let attempt = 0; attempt < 2 && questions.length < 3; attempt++) {
-    const res = await chat({
-      messages: [
-        { role: "system", content: systemPrompt({ ...input, examName: exam.name, subjectName: subject.name, year, optionCount: grounding.optionCount, isLiterature, count: input.count, texts, readingText }) },
-        { role: "user", content: userContent },
-      ],
-      purpose: "generate",
-      temperature: 0.7,
-      maxTokens: 350 * input.count + 800,
-    });
-    lastRaw = res.content;
-    questions = parseGenerated(res.content);
+  let batches = 0;
+  const deadline = Date.now() + 240_000;
+  let throttled = false;
+  while (questions.length < input.count && batches < 12 && Date.now() < deadline) {
+    batches++;
+    const want = Math.min(CHUNK, input.count - questions.length);
+    // The reading-text share of the real paper scales per chunk too.
+    const chunkReading = readingText
+      ? {
+          ...readingText,
+          questionCount: Math.max(
+            1,
+            Math.round((readingText.questionCount * want) / Math.max(1, input.count)),
+          ),
+        }
+      : null;
+    const seen = questions.slice(-48).map((q, i) => `${i + 1}. ${q.stem.slice(0, 90)}`);
+    const chunkUser = [
+      yearLine,
+      `Subject: ${subject.name}`,
+      `Questions to write: ${want} (batch ${Math.floor(questions.length / CHUNK) + 1} of a ${input.count}-question paper)`,
+      "",
+      grounding.stems.length
+        ? `SAMPLE REAL PAST QUESTIONS (style reference ONLY — do not copy):\n${grounding.stems
+            .map((s, i) => `${i + 1}. ${s}`)
+            .join("\n")}`
+        : "No samples available — write in the standard WAEC/NECO/JAMB objective style.",
+      ...(seen.length
+        ? [
+            "",
+            "QUESTIONS ALREADY WRITTEN for this same paper — do NOT repeat or rephrase any of them:\n" +
+              seen.join("\n"),
+          ]
+        : []),
+      "",
+      "Respond with the JSON object now.",
+    ].join("\n");
+
+    // LLMs occasionally emit unusable output, and the free Groq tier can
+    // rate-limit mid-paper — chat() then falls back to the offline tutor
+    // whose text is not JSON. Detect that, back off, and retry the chunk
+    // instead of shipping a short paper.
+    let chunk: GeneratedQuestion[] = [];
+    for (let attempt = 0; attempt < 4 && chunk.length === 0; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, [0, 8_000, 20_000, 30_000][attempt]));
+      const res = await chat({
+        messages: [
+          {
+            role: "system",
+            content: systemPrompt({
+              ...input,
+              examName: exam.name,
+              subjectName: subject.name,
+              year,
+              optionCount: grounding.optionCount,
+              isLiterature,
+              count: want,
+              texts,
+              readingText: chunkReading,
+            }),
+          },
+          { role: "user", content: chunkUser },
+        ],
+        purpose: "generate",
+        temperature: 0.7,
+        maxTokens: 350 * want + 800,
+      });
+      if (res.model?.includes("offline mode")) {
+        throttled = true; // free-tier token window — wait it out, then retry
+        continue;
+      }
+      lastRaw = res.content;
+      chunk = parseGenerated(res.content, want);
+    }
+    if (!chunk.length) break; // provider struggling — deliver what we already have
+    if (throttled) {
+      // We have been rate-limited once — pace the next chunk instead of
+      // slamming straight back into the token window.
+      await new Promise((r) => setTimeout(r, 10_000));
+      throttled = false;
+    }
+    const seenNorm = new Set(questions.map((q) => norm(q.stem)));
+    for (const q of chunk) {
+      if (seenNorm.has(norm(q.stem))) continue; // belt and braces on dedup
+      questions.push(q);
+      seenNorm.add(norm(q.stem));
+      if (questions.length >= input.count) break;
+    }
   }
   if (questions.length < 3) {
     console.error(

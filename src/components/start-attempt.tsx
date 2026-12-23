@@ -74,7 +74,7 @@ export function StartAttemptModal({
           body: JSON.stringify({
             examId: exam.id,
             subjectId: selected[0],
-            count: Math.min(count, 15),
+            count: Math.min(count, 60),
             year: PREDICTED_YEAR,
           }),
         });
@@ -128,7 +128,7 @@ export function StartAttemptModal({
             ) : (
               <Zap className="h-4 w-4" aria-hidden />
             )}
-            {mode === "ai" ? `Write my ${Math.min(count, 15)} questions` : `Start ${count} questions`}
+            {mode === "ai" ? `Write my ${Math.min(count, 60)} questions` : `Start ${count} questions`}
           </Button>
         </>
       }
@@ -199,7 +199,7 @@ export function StartAttemptModal({
             htmlFor="count"
             hint={
               mode === "ai"
-                ? `AI writes up to 15 brand-new ${PREDICTED_YEAR} questions`
+                ? `AI writes up to 60 brand-new ${PREDICTED_YEAR} questions — a full paper`
                 : available > 0
                   ? `${available} questions available in your selection`
                   : "Select at least one subject"
@@ -209,8 +209,8 @@ export function StartAttemptModal({
               id="count"
               type="number"
               min={5}
-              max={mode === "ai" ? 15 : Math.max(5, Math.min(200, available || 5))}
-              value={mode === "ai" ? Math.min(count, 15) : count}
+              max={mode === "ai" ? 60 : Math.max(5, Math.min(200, available || 5))}
+              value={mode === "ai" ? Math.min(count, 60) : count}
               onChange={(e) => setCount(Number(e.target.value) || 5)}
             />
           </Field>
@@ -230,7 +230,7 @@ export function StartAttemptModal({
                   : mode === "practice"
                     ? `${Math.max(exam.duration_minutes, 60)} minutes`
                     : `${exam.duration_minutes} minutes`}
-                <Badge tone="neutral">{mode === "ai" ? `${Math.min(count, 15)} Qs` : `${count} Qs`}</Badge>
+                <Badge tone="neutral">{mode === "ai" ? `${Math.min(count, 60)} Qs` : `${count} Qs`}</Badge>
               </p>
             </div>
           </div>

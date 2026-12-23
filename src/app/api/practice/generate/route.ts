@@ -11,7 +11,7 @@ import { AiUnavailableError } from "@/lib/ai";
  * hour is far beyond any honest study session.
  */
 export const runtime = "nodejs";
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 export const POST = handler(async (req: NextRequest) => {
   const user = await getCurrentUser();
