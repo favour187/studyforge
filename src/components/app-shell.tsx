@@ -20,6 +20,7 @@ import {
   Menu,
   X,
   GraduationCap,
+  BookOpen,
   ChevronRight,
 } from "lucide-react";
 
@@ -42,6 +43,8 @@ type NavItem = {
 const NAV: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, group: "Study", mobile: true },
   { href: "/exams", label: "Exams & Practice", icon: FileText, group: "Study", mobile: true },
+  { href: "/classrooms", label: "AI Classrooms", icon: GraduationCap, group: "Study" },
+  { href: "/library", label: "Books Library", icon: BookOpen, group: "Study" },
   { href: "/rooms", label: "Study Rooms", icon: Users, group: "Collaborate", mobile: true },
   { href: "/tutor", label: "AI Tutor", icon: Bot, group: "Collaborate", mobile: true },
   { href: "/communities", label: "Communities", icon: MessagesSquare, group: "Collaborate" },

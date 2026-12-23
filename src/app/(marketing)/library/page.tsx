@@ -58,6 +58,11 @@ export default async function LibraryHub() {
                   </p>
                   <p className="mt-1 text-base font-semibold leading-snug">{t.title}</p>
                   <p className="mt-0.5 text-sm text-ink-muted">{t.author}</p>
+                  {t.full_text ? (
+                    <span className="mt-2 inline-flex w-fit items-center gap-1 rounded-full border border-success/40 bg-success-soft px-2 py-0.5 text-[0.6875rem] font-semibold text-success">
+                      <BookOpen className="h-3 w-3" aria-hidden /> Full text — read free
+                    </span>
+                  ) : null}
                   <p className="mt-2 text-xs text-ink-faint">
                     {t.year_from === t.year_to ? `${t.year_from}` : `${t.year_from}–${t.year_to}`}
                     {t.public_domain === 1 ? " · read it here (public domain)" : " · study guide"}

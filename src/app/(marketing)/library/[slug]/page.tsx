@@ -89,6 +89,22 @@ export default async function LibraryTextPage({ params }: Props) {
           </p>
         ) : null}
 
+        {slug === "wounds-to-wings" ? (
+          <div className="mt-8 rounded-card border border-primary/30 bg-primary-soft p-4 text-sm">
+            <p className="font-semibold text-ink">Interactive AI lesson for the JAMB 2027 reading text</p>
+            <p className="mt-1 text-ink-muted">
+              Mrs. Bala teaches this novel step by step — speaking, writing the key facts on the board and
+              answering your questions. About 10 of your 60 English questions come from this book.
+            </p>
+            <Link
+              href="/classrooms/wounds-to-wings-jamb-2027-novel"
+              className="btn btn-primary mt-3"
+            >
+              Start the lesson
+            </Link>
+          </div>
+        ) : null}
+
         <div className="mt-8 rounded-card border border-line bg-canvas p-4 text-sm text-ink-muted">
           Test yourself on this text:{" "}
           <Link href="/classrooms" className="font-medium text-primary hover:underline">

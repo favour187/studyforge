@@ -118,6 +118,19 @@ export default async function SubjectPage({
       </div>
 
       <SubjectPracticePanel exam={exam} subject={{ ...subject, years }} topics={topics} />
+      {/literature|use of english|english language/i.test(subject.name) ? (
+        <a
+          href="/library"
+          className="mt-4 flex items-center justify-between gap-3 rounded-card border border-primary/30 bg-primary-soft px-4 py-3 text-sm font-medium text-ink transition-colors hover:border-primary/60"
+        >
+          <span>
+            Books Library — the prescribed novels, drama and poems for this subject, with a free
+            study guide for each.
+          </span>
+          <span aria-hidden>→</span>
+        </a>
+      ) : null}
+
     </div>
   );
 }

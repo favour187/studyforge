@@ -98,6 +98,20 @@ export default async function DashboardPage() {
             <PlayCircle className="h-4 w-4" aria-hidden />
             Start practice
           </ButtonLink>
+              <span className="hidden sm:inline-flex items-center gap-1.5">
+                <Link
+                  href="/classrooms"
+                  className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink-muted transition-colors hover:border-primary/40 hover:text-ink"
+                >
+                  AI Classrooms — the teacher speaks
+                </Link>
+                <Link
+                  href="/library"
+                  className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink-muted transition-colors hover:border-primary/40 hover:text-ink"
+                >
+                  Books Library — prescribed texts
+                </Link>
+              </span>
         </div>
       </div>
 
