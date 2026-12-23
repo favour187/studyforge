@@ -101,6 +101,29 @@ export const LESSON_BANK: { subjectName: string; topics: string[] }[] = [
 
 const TEACHERS = ["Mrs. Okafor", "Mr. Bello", "Mrs. Bala"];
 
+/**
+ * A stable teacher per subject — like a real school timetable. Mrs. Okafor
+ * always teaches Mathematics, Mrs. Bala always takes Use of English: the
+ * same face for the same subject builds the "I know my teacher" feeling
+ * students have in a real Nigerian school.
+ */
+const SUBJECT_TEACHERS: Record<string, string> = {
+  "use of english": "Mrs. Bala",
+  "english language": "Mrs. Bala",
+  mathematics: "Mrs. Okafor",
+  biology: "Mrs. Eze",
+  chemistry: "Mr. Adeyemi",
+  physics: "Mr. Musa",
+  "literature-in-english": "Mrs. Okonkwo",
+  economics: "Mr. Bello",
+  government: "Mrs. Yakubu",
+  geography: "Mr. Uche",
+  "agricultural science": "Mr. Ibrahim",
+  "further mathematics": "Mr. Ojo",
+  accounting: "Mrs. Nwosu",
+  commerce: "Mr. Etim",
+};
+
 function parseScript(raw: string, topic: string, teacherName: string): LessonScript | null {
   let text = raw.trim();
   const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/);
@@ -146,7 +169,9 @@ function parseScript(raw: string, topic: string, teacherName: string): LessonScr
  * and may fall back to a different topic.
  */
 export async function generateLessonScript(subjectName: string, topic: string): Promise<LessonScript> {
-  const teacherName = TEACHERS[Math.floor(Math.random() * TEACHERS.length)];
+  const teacherName =
+    SUBJECT_TEACHERS[subjectName.toLowerCase()] ??
+    TEACHERS[Math.floor(Math.random() * TEACHERS.length)];
   const system = [
     `You are ${teacherName}, a warm Nigerian secondary-school teacher preparing a LIVE class for StudyForge on ${subjectName}.`,
     `The class topic is: ${topic}.`,

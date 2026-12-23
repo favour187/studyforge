@@ -178,10 +178,11 @@ export async function startAttempt(
 ): Promise<{ attemptId: string; total: number }> {
   const exam = await queryOne<{
     id: string;
+    slug: string;
     duration_minutes: number;
     default_question_count: number;
     name: string;
-  }>(`SELECT id, duration_minutes, default_question_count, name FROM examinations WHERE id = ?1 AND is_active`, [
+  }>(`SELECT id, slug, duration_minutes, default_question_count, name FROM examinations WHERE id = ?1 AND is_active`, [
     input.examId,
   ]);
   if (!exam) throw new HttpError(404, "Examination not found.", "not_found");
@@ -201,6 +202,25 @@ export async function startAttempt(
   );
   const questionIds = await pickQuestions(exam.id, input.subjectIds ?? [], count, input.shuffle !== false);
 
+  // Real-paper pacing: the UTME allots 2 hours for 180 questions — 40
+  // seconds per question — and other Nigerian objective papers run about a
+  // minute each. A 10-question drill therefore gets a short clock, not the
+  // full 2-hour countdown. Mock keeps the full paper length; practice gets
+  // 1.5× the exam-condition time to learn as you go.
+  const perQuestionSec = exam.slug === "jamb" ? 40 : exam.slug === "post-utme" ? 45 : 60;
+  const scaledMin = Math.max(5, Math.round((count * perQuestionSec) / 60));
+  let duration: number;
+  if (input.mode === "mock") {
+    duration = exam.duration_minutes;
+  } else if (input.mode === "practice") {
+    duration = Math.min(
+      Math.round(scaledMin * 1.5) + 5,
+      Math.max(exam.duration_minutes, scaledMin),
+    );
+  } else {
+    duration = Math.min(scaledMin, exam.duration_minutes);
+  }
+
   if (live) {
     // Replace the stale attempt's question set with the fresh selection
     await query(
@@ -208,13 +228,12 @@ export async function startAttempt(
           SET settings = ?2, total_questions = ?3, started_at = datetime('now'),
               deadline_at = datetime('now', '+' || ?4 || ' minutes'), answered_count = 0
         WHERE id = ?1`,
-      [live.id, JSON.stringify({ questionIds, subjects: input.subjectIds ?? [], count, shuffle: input.shuffle !== false, title: exam.name }), questionIds.length, String(exam.duration_minutes)],
+      [live.id, JSON.stringify({ questionIds, subjects: input.subjectIds ?? [], count, shuffle: input.shuffle !== false, title: exam.name }), questionIds.length, String(duration)],
     );
     await query(`DELETE FROM attempt_answers WHERE attempt_id = ?1`, [live.id]);
     return { attemptId: live.id, total: questionIds.length };
   }
 
-  const duration = input.mode === "practice" ? Math.max(exam.duration_minutes, 60) : exam.duration_minutes;
   const row = await queryOne<{ id: string }>(
     `INSERT INTO exam_attempts (user_id, exam_id, mode, settings, total_questions, deadline_at)
      VALUES (?1,?2,?3,?4,?5, datetime('now', '+' || ?6 || ' minutes'))

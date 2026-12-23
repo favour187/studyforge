@@ -63,6 +63,31 @@ export function StartAttemptModal({
     0,
   );
 
+  // The official UTME structure: 60 questions in Use of English (compulsory)
+  // + 40 in each other subject — 180 in the real paper. Selecting English
+  // plus three subjects therefore suggests the real thing.
+  const paperCount = React.useMemo(() => {
+    if (exam.slug === "jamb") {
+      return selected.reduce((sum, id) => {
+        const s = subjects.find((x) => x.id === id);
+        return sum + (s && /english/i.test(s.name) && !/literature/i.test(s.name) ? 60 : 40);
+      }, 0);
+    }
+    return exam.default_question_count;
+  }, [selected, subjects, exam]);
+
+  React.useEffect(() => {
+    if (mode === "ai") return;
+    const cap = Math.max(5, Math.min(200, available || 5));
+    setCount((prev) => (prev === paperCount ? prev : Math.max(5, Math.min(paperCount, cap))));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paperCount]);
+
+  // Time preview with the same pacing the server applies: JAMB is 40
+  // seconds per question, other papers about a minute.
+  const perQuestionSec = exam.slug === "jamb" ? 40 : exam.slug === "post-utme" ? 45 : 60;
+  const scaledMin = Math.max(5, Math.round((Math.min(count, 200) * perQuestionSec) / 60));
+
   async function start() {
     setLoading(true);
     setError(null);
@@ -116,7 +141,7 @@ export function StartAttemptModal({
       open={open}
       onClose={onClose}
       title={`Start a session — ${exam.name}`}
-      description={`${exam.duration_minutes} minutes · automatic marking · instant breakdown`}
+      description={`Real ${exam.name} timing · automatic marking · instant breakdown`}
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={loading}>
@@ -200,9 +225,11 @@ export function StartAttemptModal({
             hint={
               mode === "ai"
                 ? `AI writes up to 60 brand-new ${PREDICTED_YEAR} questions — a full paper`
-                : available > 0
-                  ? `${available} questions available in your selection`
-                  : "Select at least one subject"
+                : count === 180 && exam.slug === "jamb"
+                  ? "180 questions — the full real UTME paper"
+                  : available > 0
+                    ? `${available} questions available in your selection`
+                    : "Select at least one subject"
             }
           >
             <Input
@@ -228,8 +255,10 @@ export function StartAttemptModal({
                 {mode === "ai"
                   ? `Studied on real ${PREDICTED_YEAR - 1} papers, labelled AI`
                   : mode === "practice"
-                    ? `${Math.max(exam.duration_minutes, 60)} minutes`
-                    : `${exam.duration_minutes} minutes`}
+                    ? `~${Math.min(Math.round(scaledMin * 1.5) + 5, Math.max(exam.duration_minutes, scaledMin))} minutes (extra time)`
+                    : mode === "mock"
+                      ? `${exam.duration_minutes} minutes (full paper)`
+                      : `~${Math.min(scaledMin, exam.duration_minutes)} minutes`}
                 <Badge tone="neutral">{mode === "ai" ? `${Math.min(count, 60)} Qs` : `${count} Qs`}</Badge>
               </p>
             </div>
