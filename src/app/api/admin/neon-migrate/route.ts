@@ -11,6 +11,11 @@ export const runtime = "nodejs";
  * same as the other admin routes). Statements must be safe to re-run.
  */
 const MIGRATIONS: Record<string, string[]> = {
+  // 014: streaming AI practice sets (lease + attempts on the mirror table).
+  "014": [
+    `ALTER TABLE ai_practice_sets ADD COLUMN IF NOT EXISTS writing_lease TEXT`,
+    `ALTER TABLE ai_practice_sets ADD COLUMN IF NOT EXISTS writing_attempts INTEGER NOT NULL DEFAULT 0`,
+  ],
   "011": [
     `CREATE TABLE IF NOT EXISTS push_subscriptions (
   id TEXT PRIMARY KEY,

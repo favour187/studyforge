@@ -278,11 +278,26 @@ export type PracticeSetMeta = {
   createdAt: string;
 };
 
-/** Generate and persist a set for one user. Returns the new set id. */
-export async function generatePracticeSet(
-  userId: string,
+/** Everything the writer needs for one set — assembled once, reused by
+ *  generatePracticeSet (first batch) and continuePracticeSet (the rest). */
+type GenContext = {
+  examId: string;
+  subjectId: string;
+  examName: string;
+  subjectName: string;
+  year: number | null;
+  grounding: Awaited<ReturnType<typeof loadGrounding>>;
+  isLiterature: boolean;
+  isJambEnglish: boolean;
+  texts: { label: string; texts: string[] } | null;
+  readingText: { title: string; facts: string; questionCount: number } | null;
+  yearLine: string;
+  count: number;
+};
+
+async function buildGenContext(
   input: { examId: string; subjectId: string; year: number | null; count: number },
-): Promise<{ setId: string; generated: number }> {
+): Promise<GenContext | null> {
   const exam = await queryOne<{ id: string; slug: string; name: string }>(
     `SELECT id, slug, name FROM examinations WHERE id = ?1 AND is_active`,
     [input.examId],
@@ -291,7 +306,7 @@ export async function generatePracticeSet(
     `SELECT id, name FROM subjects WHERE id = ?1`,
     [input.subjectId],
   );
-  if (!exam || !subject) throw new Error("bad_exam_or_subject");
+  if (!exam || !subject) return null;
 
   // If the caller did not pin a year, use the subject's most recent year.
   let year = input.year;
@@ -306,136 +321,134 @@ export async function generatePracticeSet(
   const isLiterature = /literature/i.test(subject.name);
   const isJambEnglish = exam.slug === "jamb" && /use of english|english language/i.test(subject.name);
   const grounding = await loadGrounding(exam.id, subject.id, year, input.count);
-
-  // Literature sets are pinned to the texts actually prescribed that year;
-  // JAMB Use of English from 2027 also carries questions on the year's
-  // reading text, exactly like the real paper does (~10 of 60).
   const texts = isLiterature ? prescribedTexts(exam.slug, year) : null;
   const readingText =
     isJambEnglish && year != null && year >= 2027
-      ? {
-          title: "Wounds to Wings: A Journey of Reclamation and Rise",
-          facts: WOUNDS_TO_WINGS_FACTS,
-          questionCount: Math.max(1, Math.round((input.count * 10) / 60)),
-        }
+      ? { title: "Wounds to Wings: A Journey of Reclamation and Rise", facts: WOUNDS_TO_WINGS_FACTS, questionCount: Math.max(1, Math.round((input.count * 10) / 60)) }
       : null;
-
   const yearLine =
     year == null
       ? `Exam: ${exam.name} (most recent)`
       : grounding.styledOn === year
         ? `Exam: ${exam.name} (${year})`
         : `Exam: ${exam.name} — TARGET the ${year} paper (no real ${year} paper exists yet; match the style of the ${grounding.styledOn ?? "most recent"} real paper below)`;
-  // A FULL paper (40-60 questions) cannot come out of one model response
-  // reliably — a single huge JSON truncates mid-string and the parse fails.
-  // So the paper is written in CHUNKS per call, each chunk told what has
-  // already been written, then assembled into one set. N questions with
-  // explanations ≈ 300 tokens each, plus JSON overhead — the provider
-  // default (1200) truncates mid-JSON and wastes the call.
-  const CHUNK = 12;
-  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().slice(0, 80);
-  const questions: GeneratedQuestion[] = [];
-  let lastRaw = "";
-  let batches = 0;
-  const deadline = Date.now() + 240_000;
-  let throttled = false;
-  while (questions.length < input.count && batches < 12 && Date.now() < deadline) {
-    batches++;
-    const want = Math.min(CHUNK, input.count - questions.length);
-    // The reading-text share of the real paper scales per chunk too.
-    const chunkReading = readingText
-      ? {
-          ...readingText,
-          questionCount: Math.max(
-            1,
-            Math.round((readingText.questionCount * want) / Math.max(1, input.count)),
-          ),
-        }
-      : null;
-    const seen = questions.slice(-48).map((q, i) => `${i + 1}. ${q.stem.slice(0, 90)}`);
-    const chunkUser = [
-      yearLine,
-      `Subject: ${subject.name}`,
-      `Questions to write: ${want} (batch ${Math.floor(questions.length / CHUNK) + 1} of a ${input.count}-question paper)`,
-      "",
-      grounding.stems.length
-        ? `SAMPLE REAL PAST QUESTIONS (style reference ONLY — do not copy):\n${grounding.stems
-            .map((s, i) => `${i + 1}. ${s}`)
-            .join("\n")}`
-        : "No samples available — write in the standard WAEC/NECO/JAMB objective style.",
-      ...(seen.length
-        ? [
-            "",
-            "QUESTIONS ALREADY WRITTEN for this same paper — do NOT repeat or rephrase any of them:\n" +
-              seen.join("\n"),
-          ]
-        : []),
-      "",
-      "Respond with the JSON object now.",
-    ].join("\n");
 
-    // LLMs occasionally emit unusable output, and the free Groq tier can
-    // rate-limit mid-paper — chat() then falls back to the offline tutor
-    // whose text is not JSON. Detect that, back off, and retry the chunk
-    // instead of shipping a short paper.
-    let chunk: GeneratedQuestion[] = [];
-    for (let attempt = 0; attempt < 4 && chunk.length === 0; attempt++) {
-      if (attempt > 0) await new Promise((r) => setTimeout(r, [0, 8_000, 20_000, 30_000][attempt]));
-      const res = await chat({
-        messages: [
-          {
-            role: "system",
-            content: systemPrompt({
-              ...input,
-              examName: exam.name,
-              subjectName: subject.name,
-              year,
-              optionCount: grounding.optionCount,
-              isLiterature,
-              count: want,
-              texts,
-              readingText: chunkReading,
-            }),
-          },
-          { role: "user", content: chunkUser },
-        ],
-        purpose: "generate",
-        temperature: 0.7,
-        maxTokens: 350 * want + 800,
-      });
-      if (res.model?.includes("offline mode")) {
-        throttled = true; // free-tier token window — wait it out, then retry
-        continue;
+  return {
+    examId: exam.id,
+    subjectId: subject.id,
+    examName: exam.name,
+    subjectName: subject.name,
+    year,
+    grounding,
+    isLiterature,
+    isJambEnglish,
+    texts,
+    readingText,
+    yearLine,
+    count: input.count,
+  };
+}
+
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().slice(0, 80);
+
+/** Write ONE batch of questions (≤ want). Returns parsed, de-duplicated items;
+ *  empty array means the provider struggled — the caller decides what to do. */
+async function writeChunk(
+  ctx: GenContext,
+  seenStems: string[],
+  want: number,
+): Promise<GeneratedQuestion[]> {
+  if (want <= 0) return [];
+  const chunkReading = ctx.readingText
+    ? {
+        ...ctx.readingText,
+        questionCount: Math.max(1, Math.round((ctx.readingText.questionCount * want) / Math.max(1, ctx.count))),
       }
-      lastRaw = res.content;
-      chunk = parseGenerated(res.content, want);
-    }
-    if (!chunk.length) break; // provider struggling — deliver what we already have
-    if (throttled) {
-      // We have been rate-limited once — pace the next chunk instead of
-      // slamming straight back into the token window.
-      await new Promise((r) => setTimeout(r, 10_000));
-      throttled = false;
-    }
-    const seenNorm = new Set(questions.map((q) => norm(q.stem)));
-    for (const q of chunk) {
-      if (seenNorm.has(norm(q.stem))) continue; // belt and braces on dedup
-      questions.push(q);
-      seenNorm.add(norm(q.stem));
-      if (questions.length >= input.count) break;
-    }
+    : null;
+  const seen = seenStems.slice(-48).map((s, i) => `${i + 1}. ${s.slice(0, 90)}`);
+  const chunkUser = [
+    ctx.yearLine,
+    `Subject: ${ctx.subjectName}`,
+    `Questions to write: ${want} (batch ${Math.floor(seenStems.length / 12) + 1} of a ${ctx.count}-question paper)`,
+    "",
+    ctx.grounding.stems.length
+      ? `SAMPLE REAL PAST QUESTIONS (style reference ONLY — do not copy):\n${ctx.grounding.stems
+          .map((s, i) => `${i + 1}. ${s}`)
+          .join("\n")}`
+      : "No samples available — write in the standard WAEC/NECO/JAMB objective style.",
+    ...(seen.length
+      ? ["", "QUESTIONS ALREADY WRITTEN for this same paper — do NOT repeat or rephrase any of them:\n" + seen.join("\n")]
+      : []),
+    "",
+    "Respond with the JSON object now.",
+  ].join("\n");
+
+  // A single giant JSON response truncates mid-string, which is why the paper
+  // is written in batches; one silent retry absorbs flaky model output. The
+  // free Groq tier can also rate-limit — chat() then answers from the offline
+  // tutor, whose text is not JSON: detect and retry after a backoff.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 8_000));
+    const res = await chat({
+      messages: [
+        {
+          role: "system",
+          content: systemPrompt({
+            year: ctx.year,
+            count: want,
+            examName: ctx.examName,
+            subjectName: ctx.subjectName,
+            optionCount: ctx.grounding.optionCount,
+            isLiterature: ctx.isLiterature,
+            texts: ctx.texts,
+            readingText: chunkReading,
+          }),
+        },
+        { role: "user", content: chunkUser },
+      ],
+      purpose: "generate",
+      temperature: 0.7,
+      maxTokens: 350 * want + 800,
+    });
+    if (res.model?.includes("offline mode")) continue;
+    const parsed = parseGenerated(res.content, want);
+    if (!parsed.length) continue;
+    const seenNorm = new Set(seenStems.map(norm));
+    return parsed.filter((q) => !seenNorm.has(norm(q.stem)));
   }
-  if (questions.length < 3) {
-    console.error(
-      `[ai-practice] unusable output after retry (${questions.length} parsed of ${input.count}): ${lastRaw.slice(0, 500)}`,
-    );
+  return [];
+}
+
+/**
+ * Generate the FIRST batch (5 questions — enough to start solving), insert
+ * the set, and return immediately. The rest of the paper is written while
+ * the student works: the practice runner polls /api/practice/sets/[id],
+ * which drives continuePracticeSet one batch per poll. A student cannot
+ * out-solve the writer. "Still writing" is DERIVED (questions written <
+ * total) — the status column keeps its CHECK constraint values.
+ */
+export async function generatePracticeSet(
+  userId: string,
+  input: { examId: string; subjectId: string; year: number | null; count: number },
+): Promise<{ setId: string; generated: number }> {
+  const ctx = await buildGenContext(input);
+  if (!ctx) throw new Error("bad_exam_or_subject");
+
+  const first = Math.min(input.count, 5);
+  let questions = await writeChunk(ctx, [], first);
+  if (questions.length < Math.min(3, first)) {
+    questions = [...questions, ...((await writeChunk(ctx, questions.map((q) => q.stem), first - questions.length)) ?? [])];
+  }
+  if (questions.length < Math.min(3, first)) {
+    console.error(`[ai-practice] unusable first batch (${questions.length} of ${first})`);
     throw new Error("generation_failed");
   }
+  questions = questions.slice(0, input.count);
 
   const setRow = await queryOne<{ id: string }>(
-    `INSERT INTO ai_practice_sets (user_id, exam_id, subject_id, year, total)
-     VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id`,
-    [userId, exam.id, subject.id, year, questions.length],
+    `INSERT INTO ai_practice_sets (user_id, exam_id, subject_id, year, total, status)
+     VALUES (?1, ?2, ?3, ?4, ?5, 'active') RETURNING id`,
+    [userId, ctx.examId, ctx.subjectId, ctx.year, input.count],
   );
   if (!setRow) throw new Error("insert_failed");
 
@@ -443,15 +456,80 @@ export async function generatePracticeSet(
     await execute(
       `INSERT INTO ai_practice_questions (set_id, position, stem, options, correct_label, explanation)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6)`,
-      [
-        setRow.id,
-        i + 1,
-        questions[i].stem,
-        JSON.stringify(questions[i].options),
-        questions[i].correctLabel,
-        questions[i].explanation,
-      ],
+      [setRow.id, i + 1, questions[i].stem, JSON.stringify(questions[i].options), questions[i].correctLabel, questions[i].explanation],
     );
   }
   return { setId: setRow.id, generated: questions.length };
+}
+
+/** Finalise a set: total becomes the number actually written (it may end
+ *  below the requested count after provider failures), lease and attempts
+ *  cleared. 'completed' only when everything is answered, as before. */
+async function finalizeSet(setId: string, actualCount: number): Promise<void> {
+  await execute(
+    `UPDATE ai_practice_sets
+       SET total = ?2,
+           status = CASE WHEN answered >= ?2 THEN 'completed' ELSE status END,
+           writing_lease = NULL,
+           writing_attempts = 0
+     WHERE id = ?1`,
+    [setId, actualCount],
+  );
+}
+
+/**
+ * Write the NEXT batch of an in-progress set (one call = at most 12
+ * questions). Returns true when the set is finished (complete or given up
+ * after repeated provider failures — the student keeps what was written).
+ */
+export async function continuePracticeSet(setId: string): Promise<boolean> {
+  const s = await queryOne<{
+    id: string;
+    user_id: string;
+    exam_id: string;
+    subject_id: string;
+    year: number | null;
+    total: number;
+    writing_attempts: number;
+  }>(`SELECT id, user_id, exam_id, subject_id, year, total, writing_attempts FROM ai_practice_sets WHERE id = ?1 AND status = 'active'`, [setId]);
+  if (!s) return true; // not ours to drive, or already finished/abandoned
+
+  const existing = await query<{ stem: string }>(
+    `SELECT stem FROM ai_practice_questions WHERE set_id = ?1 ORDER BY position`,
+    [setId],
+  );
+  const have = existing.length;
+
+  try {
+    if (s.writing_attempts >= 8 || have >= s.total) {
+      await finalizeSet(setId, have);
+      return true;
+    }
+    const ctx = await buildGenContext({ examId: s.exam_id, subjectId: s.subject_id, year: s.year, count: s.total });
+    if (!ctx) {
+      await finalizeSet(setId, have);
+      return true;
+    }
+    const chunk = await writeChunk(ctx, existing.map((r) => r.stem), Math.min(12, s.total - have));
+    if (chunk.length) {
+      for (let i = 0; i < chunk.length && have + i < s.total; i++) {
+        await execute(
+          `INSERT INTO ai_practice_questions (set_id, position, stem, options, correct_label, explanation)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6)`,
+          [setId, have + i + 1, chunk[i].stem, JSON.stringify(chunk[i].options), chunk[i].correctLabel, chunk[i].explanation],
+        );
+      }
+      await execute(`UPDATE ai_practice_sets SET writing_attempts = 0 WHERE id = ?1`, [setId]);
+    } else {
+      await execute(`UPDATE ai_practice_sets SET writing_attempts = writing_attempts + 1 WHERE id = ?1`, [setId]);
+    }
+    if (have + chunk.length >= s.total) {
+      await finalizeSet(setId, have + Math.min(chunk.length, s.total - have));
+      return true;
+    }
+    return false;
+  } finally {
+    // Release the drive lease — the next poll picks the work up immediately.
+    await execute(`UPDATE ai_practice_sets SET writing_lease = NULL WHERE id = ?1`, [setId]).catch(() => undefined);
+  }
 }

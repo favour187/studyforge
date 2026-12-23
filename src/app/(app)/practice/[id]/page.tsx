@@ -20,12 +20,13 @@ export default async function PracticePage({ params }: { params: Promise<{ id: s
     total: number;
     answered: number;
     correct: number;
+    status: string;
     exam_name: string;
     subject_name: string;
     exam_slug: string | null;
     subject_slug: string | null;
   }>(
-    `SELECT s.id, s.year, s.total, s.answered, s.correct,
+    `SELECT s.id, s.year, s.total, s.answered, s.correct, s.status,
             e.name AS exam_name, sub.name AS subject_name,
             e.slug AS exam_slug, sub.slug AS subject_slug
        FROM ai_practice_sets s
@@ -61,6 +62,7 @@ export default async function PracticePage({ params }: { params: Promise<{ id: s
     total: set.total,
     answered: set.answered,
     correct: set.correct,
+    status: set.status,
   };
   const items: AiPracticeQuestion[] = questions.map((q) => ({
     id: q.id,

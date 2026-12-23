@@ -212,11 +212,21 @@ export function Whiteboard({
         }
       } else if (op.type === "text") {
         ctx.fillStyle = op.color;
-        ctx.font = `500 ${op.fontSize}px ui-sans-serif, system-ui, sans-serif`;
+        // Text is authored against a ~720px-wide board: scale with the real
+        // board so it stays proportionate on phones and large screens.
+        let fs = Math.max(10, Math.round(op.fontSize * (w / 720)));
+        ctx.font = `500 ${fs}px ui-sans-serif, system-ui, sans-serif`;
         ctx.textBaseline = "top";
-        const lines = wrapText(ctx, op.text, Math.max(60, op.w * w));
+        let lines = wrapText(ctx, op.text, Math.max(60, op.w * w));
+        // One text op must never eat the board: shrink until it fits ~40%
+        // of the board height.
+        while (lines.length * (fs + 4) > 0.4 * h && fs > 10) {
+          fs = Math.max(10, Math.round(fs * 0.85));
+          ctx.font = `500 ${fs}px ui-sans-serif, system-ui, sans-serif`;
+          lines = wrapText(ctx, op.text, Math.max(60, op.w * w));
+        }
         lines.forEach((line, i) => {
-          ctx.fillText(line, px(op.x), py(op.y) + i * (op.fontSize + 4));
+          ctx.fillText(line, px(op.x), py(op.y) + i * (fs + 4));
         });
       } else if (op.type === "image") {
         let img = imageCache.current.get(op.url);

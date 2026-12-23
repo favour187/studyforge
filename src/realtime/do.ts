@@ -341,26 +341,33 @@ export class Realtime {
     // Always start the segment from a clean board — covers both a fresh
     // class (stale room content) and a replayed one (previous run's board).
     ops.push({ type: "clear", payload: { id: crypto.randomUUID(), type: "clear", author: run.aiUserId } });
-    seg.board
-      .filter((l) => l && l.trim())
-      .slice(0, 9)
-      .forEach((line, i) => {
-        const isHeading = line.startsWith("# ");
-        ops.push({
+    // Board rows: split long lines into ~48-char pieces so nothing wraps
+    // (a wrapped line overlaps the row below), cap the total, and space the
+    // rows so the writing never covers the whole board.
+    const rows: { text: string; heading: boolean }[] = [];
+    for (const line of seg.board.filter((l) => l && l.trim()).slice(0, 6)) {
+      const heading = line.startsWith("# ");
+      const clean = (heading ? line.slice(2) : line).trim();
+      for (let j = 0; j < clean.length && rows.length < 7; j += 48) {
+        rows.push({ text: clean.slice(j, j + 48), heading: heading && j === 0 });
+      }
+    }
+    rows.slice(0, 7).forEach((row, i) => {
+      ops.push({
+        type: "text",
+        payload: {
+          id: crypto.randomUUID(),
           type: "text",
-          payload: {
-            id: crypto.randomUUID(),
-            type: "text",
-            x: 0.06,
-            y: 0.07 + i * 0.085,
-            w: 0.9,
-            text: isHeading ? line.slice(2) : line,
-            color: isHeading ? "#4338CA" : "#0F172A",
-            fontSize: isHeading ? 26 : 19,
-            author: run.aiUserId,
-          },
-        });
+          x: 0.06,
+          y: 0.08 + i * 0.11,
+          w: 0.88,
+          text: row.text,
+          color: row.heading ? "#4338CA" : "#0F172A",
+          fontSize: row.heading ? 22 : 16,
+          author: run.aiUserId,
+        },
       });
+    });
 
     for (const op of ops) {
       const seq = await withTransaction(async (tx) => {

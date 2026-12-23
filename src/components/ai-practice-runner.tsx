@@ -27,6 +27,7 @@ export type AiPracticeSet = {
   total: number;
   answered: number;
   correct: number;
+  status?: string;
 };
 
 /**
@@ -36,15 +37,63 @@ export type AiPracticeSet = {
  */
 export function AiPracticeRunner({ set, questions: initial }: { set: AiPracticeSet; questions: AiPracticeQuestion[] }) {
   const [questions, setQuestions] = React.useState(initial);
+  const [meta, setMeta] = React.useState(set);
   const [index, setIndex] = React.useState(() => {
     const first = initial.findIndex((q) => !q.answeredLabel);
     return first === -1 ? Math.max(initial.length - 1, 0) : first;
   });
   const [busy, setBusy] = React.useState(false);
+  // "Still writing" is derived: an active set with fewer questions written
+  // than its total. The poll updates it as batches land.
+  const [writing, setWriting] = React.useState(set.status === "active" && initial.length < set.total);
+
+  // The paper is still being written: poll the set — each poll also DRIVES
+  // the writer forward one batch server-side. New questions appear here
+  // while the student solves.
+  React.useEffect(() => {
+    if (set.status !== "active" || initial.length >= set.total) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      try {
+        const res = await fetch(`/api/practice/sets/${set.id}`, { cache: "no-store" });
+        if (res.ok) {
+          const data = (await res.json()) as { set: AiPracticeSet; questions: AiPracticeQuestion[] };
+          setMeta((prev) => ({
+            ...prev,
+            total: data.set.total,
+            answered: data.set.answered,
+            correct: data.set.correct,
+            status: data.set.status,
+          }));
+          setQuestions((prev) =>
+            data.questions.map((sq) => {
+              const local = prev.find((p) => p.id === sq.id);
+              return local?.answeredLabel && !sq.answeredLabel
+                ? { ...sq, answeredLabel: local.answeredLabel, correctLabel: local.correctLabel, isCorrect: local.isCorrect, explanation: local.explanation }
+                : sq;
+            }),
+          );
+          const still = data.set.status === "active" && data.questions.length < data.set.total;
+          setWriting(still);
+          if (!still) return;
+        }
+      } catch {
+        /* next poll retries */
+      }
+      if (!stopped) timer = setTimeout(tick, 5000);
+    };
+    timer = setTimeout(tick, 4000);
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [set.id, set.status]);
 
   const q = questions[index];
   const answeredCount = questions.filter((x) => x.answeredLabel).length;
-  const done = answeredCount === questions.length && questions.length > 0;
+  const done = !writing && questions.length > 0 && answeredCount >= meta.total;
+  const caughtUp = writing && answeredCount === questions.length;
   const score = answeredCount ? Math.round((set.correct / answeredCount) * 100) : 0;
 
   async function answer(label: string) {
@@ -102,18 +151,25 @@ export function AiPracticeRunner({ set, questions: initial }: { set: AiPracticeS
           labelled, never mixed with the real bank.
         </p>
         <div className="mt-4">
-          <ProgressBar value={answeredCount} aria-label="Progress" />
+          <ProgressBar value={meta.total ? (answeredCount / meta.total) * 100 : 0} aria-label="Progress" />
           <p className="mt-1.5 text-xs text-ink-muted">
-            {answeredCount} of {set.total} answered · {set.correct} correct
+            {answeredCount} of {meta.total} answered · {meta.correct} correct
           </p>
         </div>
+        {writing ? (
+          <p className="mt-3 flex items-center gap-1.5 rounded-control border border-accent/40 bg-accent/5 px-3 py-2 text-xs font-medium text-accent">
+            <Sparkles className="h-3.5 w-3.5 animate-pulse" aria-hidden />
+            The AI is still writing — {questions.length} of {meta.total} questions ready. Solve now; the rest
+            appear here automatically.
+          </p>
+        ) : null}
       </div>
 
       {done ? (
         <div className="mt-4 rounded-card border border-primary/25 bg-primary-soft p-6 text-center">
           <p className="text-3xl font-bold text-primary">{score}%</p>
           <p className="mt-1 text-sm text-ink">
-            {set.correct} of {set.total} correct — {score >= 80 ? "exam-ready on this set" : score >= 50 ? "solid, tighten the weak spots" : "this topic needs another pass"}
+            {meta.correct} of {meta.total} correct — {score >= 80 ? "exam-ready on this set" : score >= 50 ? "solid, tighten the weak spots" : "this topic needs another pass"}
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-2">
             <Link href={backHref} className="btn btn-primary">
@@ -203,13 +259,19 @@ export function AiPracticeRunner({ set, questions: initial }: { set: AiPracticeS
             <Button variant="ghost" size="sm" onClick={() => setIndex((i) => Math.max(0, i - 1))} disabled={index === 0}>
               <ArrowLeft className="h-4 w-4" /> Previous
             </Button>
-            <Button
-              size="sm"
-              onClick={() => setIndex((i) => Math.min(questions.length - 1, i + 1))}
-              disabled={index === questions.length - 1}
-            >
-              Next <ArrowRight className="h-4 w-4" />
-            </Button>
+            {caughtUp && index === questions.length - 1 ? (
+              <p className="text-xs font-medium text-ink-muted">
+                You have reached the last ready question — the AI is writing more…
+              </p>
+            ) : (
+              <Button
+                size="sm"
+                onClick={() => setIndex((i) => Math.min(questions.length - 1, i + 1))}
+                disabled={index === questions.length - 1}
+              >
+                Next <ArrowRight className="h-4 w-4" />
+              </Button>
+            )}
           </div>
         </div>
       ) : null}
