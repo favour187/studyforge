@@ -16,7 +16,7 @@ export async function getOverview(userId: string, days = 30): Promise<Overview> 
   const [totals, trend, attempts, profile] = await Promise.all([
     queryOne<{ answered: number; correct: number }>(
       `SELECT count(*) AS answered,
-              count(*) FILTER (WHERE is_correct) AS correct
+              count(*) FILTER (WHERE is_correct = 1) AS correct
          FROM question_attempts
         WHERE user_id = ?1 AND created_at >= datetime('now', '-' || ?2 || ' days')`,
       [userId, String(days)],
@@ -24,7 +24,7 @@ export async function getOverview(userId: string, days = 30): Promise<Overview> 
     query<{ day: string; answered: number; correct: number }>(
       `SELECT strftime('%Y-%m-%d', created_at) AS day,
               count(*) AS answered,
-              count(*) FILTER (WHERE is_correct) AS correct
+              count(*) FILTER (WHERE is_correct = 1) AS correct
          FROM question_attempts
         WHERE user_id = ?1 AND created_at >= datetime('now', '-' || ?2 || ' days')
         GROUP BY 1 ORDER BY 1`,
@@ -92,8 +92,8 @@ export async function getSubjectStats(userId: string): Promise<SubjectStat[]> {
   return query<SubjectStat>(
     `SELECT s.id AS subject_id, s.name AS subject_name, e.name AS exam_name, s.colour,
             count(*) AS answered,
-            count(*) FILTER (WHERE qa.is_correct) AS correct,
-            round(100.0 * count(*) FILTER (WHERE qa.is_correct) / nullif(count(*), 0)) AS accuracy,
+            count(*) FILTER (WHERE qa.is_correct = 1) AS correct,
+            round(100.0 * count(*) FILTER (WHERE qa.is_correct = 1) / nullif(count(*), 0)) AS accuracy,
             max(qa.created_at) AS last_practised
        FROM question_attempts qa
        JOIN subjects s ON s.id = qa.subject_id
@@ -119,8 +119,8 @@ export async function getTopicStats(userId: string, limit = 40): Promise<TopicSt
   return query<TopicStat>(
     `SELECT t.id AS topic_id, t.name AS topic_name, s.name AS subject_name,
             count(*) AS answered,
-            count(*) FILTER (WHERE qa.is_correct) AS correct,
-            round(100.0 * count(*) FILTER (WHERE qa.is_correct) / nullif(count(*), 0)) AS accuracy,
+            count(*) FILTER (WHERE qa.is_correct = 1) AS correct,
+            round(100.0 * count(*) FILTER (WHERE qa.is_correct = 1) / nullif(count(*), 0)) AS accuracy,
             round(coalesce(avg(qa.time_spent_ms), 0)) AS avg_time_ms
        FROM question_attempts qa
        JOIN topics t ON t.id = qa.topic_id

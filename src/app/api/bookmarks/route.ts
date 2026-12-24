@@ -61,7 +61,7 @@ export const POST = handler(async (req: NextRequest) => {
          LEFT JOIN (
            SELECT question_id,
                   count(*) AS attempts,
-                  count(*) FILTER (WHERE is_correct) AS correct
+                  count(*) FILTER (WHERE is_correct = 1) AS correct
              FROM question_attempts
             WHERE user_id = ?1 AND subject_id = ?2
             GROUP BY question_id

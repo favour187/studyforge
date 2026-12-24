@@ -10,6 +10,7 @@
  * broadcast classroom is a v2 step on the existing rooms infra.
  */
 import { query, queryOne, execute } from "@/lib/db";
+import { withCatalogFallback, snap } from "@/lib/catalog-fallback";
 import { chat } from "@/lib/ai";
 
 export type ClassroomMeta = {
@@ -45,23 +46,37 @@ export type ClassroomQuestion = {
 };
 
 export async function listClassrooms(): Promise<(ClassroomMeta & { segments: number })[]> {
-  return query<ClassroomMeta & { segments: number }>(
-    `SELECT c.*, (SELECT count(*) FROM lesson_segments s WHERE s.classroom_id = c.id) AS segments
-       FROM classrooms c
-      WHERE c.is_published
-      ORDER BY c.created_at DESC LIMIT 50`,
+  return withCatalogFallback(
+    () =>
+      query<ClassroomMeta & { segments: number }>(
+        `SELECT c.*, (SELECT count(*) FROM lesson_segments s WHERE s.classroom_id = c.id) AS segments
+           FROM classrooms c
+          WHERE c.is_published
+          ORDER BY c.created_at DESC LIMIT 50`,
+      ),
+    () => snap.classrooms() as unknown as (ClassroomMeta & { segments: number })[],
+    { emptyIsMiss: true },
   );
 }
 
 export async function getClassroom(slug: string): Promise<ClassroomMeta | null> {
-  return queryOne<ClassroomMeta>(`SELECT * FROM classrooms WHERE slug = ?1 AND is_published`, [slug]);
+  return withCatalogFallback(
+    () => queryOne<ClassroomMeta>(`SELECT * FROM classrooms WHERE slug = ?1 AND is_published`, [slug]),
+    () => snap.classroom(slug) as unknown as ClassroomMeta | null,
+    { emptyIsMiss: true },
+  );
 }
 
 export async function getSegments(classroomId: string): Promise<LessonSegment[]> {
-  return query<LessonSegment>(
-    `SELECT position, heading, speech, board, audio_url, duration_ms
-       FROM lesson_segments WHERE classroom_id = ?1 ORDER BY position`,
-    [classroomId],
+  return withCatalogFallback(
+    () =>
+      query<LessonSegment>(
+        `SELECT position, heading, speech, board, audio_url, duration_ms
+           FROM lesson_segments WHERE classroom_id = ?1 ORDER BY position`,
+        [classroomId],
+      ),
+    () => snap.lessonSegments(classroomId) as unknown as LessonSegment[],
+    { emptyIsMiss: true },
   );
 }
 

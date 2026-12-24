@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SiteHeader, SiteFooter } from "@/components/site-chrome";
+import { NoCopy } from "@/components/no-copy";
 import { getLibraryText } from "@/lib/library";
 
 export const dynamic = "force-dynamic";
@@ -67,17 +68,31 @@ export default async function LibraryTextPage({ params }: Props) {
         <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">{t.title}</h1>
         <p className="mt-1 text-lg text-ink-muted">{t.author}</p>
 
-        <div className="mt-6 rounded-card border border-line bg-surface p-5">
-          <GuideBody md={t.summary_md} />
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          {t.public_domain ? (
+            <span className="font-medium text-success">Public domain — free to read in full</span>
+          ) : (
+            <span className="font-medium text-ink-muted">
+              © {t.author} — all rights reserved. StudyForge carries the study guide only; read the book itself
+              via the legal source below.
+            </span>
+          )}
+          <span className="text-ink-faint">Copying is disabled on this page.</span>
         </div>
 
+        <NoCopy className="mt-4 rounded-card border border-line bg-surface p-5">
+          <GuideBody md={t.summary_md} />
+        </NoCopy>
+
         {t.full_text ? (
-          <section className="mt-8">
-            <h2 className="text-lg font-bold">Read the full text (public domain)</h2>
-            <pre className="mt-4 overflow-x-auto whitespace-pre-wrap rounded-card border border-line bg-[#20362a] p-6 font-serif text-[#e8f0e5]">
-              {t.full_text}
-            </pre>
-          </section>
+          <NoCopy className="mt-8">
+            <section>
+              <h2 className="text-lg font-bold">Read the full text (public domain)</h2>
+              <pre className="mt-4 overflow-x-auto whitespace-pre-wrap rounded-card border border-line bg-[#20362a] p-6 font-serif text-[#e8f0e5]">
+                {t.full_text}
+              </pre>
+            </section>
+          </NoCopy>
         ) : null}
 
         {t.source_url ? (

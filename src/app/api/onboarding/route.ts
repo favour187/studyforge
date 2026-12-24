@@ -3,6 +3,7 @@ import { handler, ok, readJson, HttpError, clientKey, rateLimit, rateLimitRespon
 import { onboardingSchema } from "@/lib/validation";
 import { getCurrentUser } from "@/lib/auth";
 import { query, queryOne } from "@/lib/db";
+import { withCatalogFallback, snap } from "@/lib/catalog-fallback";
 
 export const runtime = "nodejs";
 
@@ -14,13 +15,22 @@ export const POST = handler(async (req: NextRequest) => {
 
   const body = await readJson(req, onboardingSchema);
 
-  // Exams must exist — a student can prepare for several at once
+  // Exams must exist — a student can prepare for several at once.
+  // Validation reads fall back to the bundled catalog on a quota day so
+  // onboarding never blocks new users.
   let examIds: string[] = [];
   let examTrack = body.examTrack;
   if (body.examIds && body.examIds.length > 0) {
-    const rows = await query<{ id: string; board: string }>(
-      `SELECT id, board FROM examinations WHERE id IN (SELECT value FROM json_each(?1))`,
-      [JSON.stringify(body.examIds)],
+    const rows = await withCatalogFallback(
+      () =>
+        query<{ id: string; board: string }>(
+          `SELECT id, board FROM examinations WHERE id IN (SELECT value FROM json_each(?1))`,
+          [JSON.stringify(body.examIds)],
+        ),
+      () =>
+        (snap.exams() as unknown as { id: string; board: string }[]).filter((e) =>
+          body.examIds!.includes(e.id),
+        ),
     );
     if (rows.length !== body.examIds.length) {
       throw new HttpError(400, "One or more selected exams are invalid.", "bad_exams");
@@ -33,9 +43,13 @@ export const POST = handler(async (req: NextRequest) => {
 
   // Subjects must exist (and belong to the chosen exam when provided)
   if (body.subjects.length > 0) {
-    const rows = await query<{ id: string }>(
-      `SELECT id FROM subjects WHERE id IN (SELECT value FROM json_each(?1))`,
-      [JSON.stringify(body.subjects)],
+    const rows = await withCatalogFallback(
+      () =>
+        query<{ id: string }>(
+          `SELECT id FROM subjects WHERE id IN (SELECT value FROM json_each(?1))`,
+          [JSON.stringify(body.subjects)],
+        ),
+      () => (snap.subjects() as unknown as { id: string }[]).filter((s) => body.subjects.includes(s.id)),
     );
     if (rows.length !== body.subjects.length) {
       throw new HttpError(400, "One or more selected subjects are invalid.", "bad_subjects");
@@ -51,7 +65,7 @@ export const POST = handler(async (req: NextRequest) => {
             subjects       = ?6,
             goals          = ?7,
             timezone       = COALESCE(NULLIF(?8, ''), timezone),
-            onboarded      = true,
+            onboarded      = 1,
             updated_at     = datetime('now')
       WHERE user_id = ?1`,
     [

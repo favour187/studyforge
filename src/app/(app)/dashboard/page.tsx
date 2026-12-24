@@ -32,27 +32,44 @@ const greeting = () => {
 export default async function DashboardPage() {
   const user = (await getCurrentUser())!;
 
+  // Each section fails soft: a quota/outage day degrades a widget, never
+  // the whole dashboard — a brand-new user must always land somewhere.
+  const safe = <T,>(p: Promise<T>, fallback: T): Promise<T> =>
+    p.catch((err) => {
+      console.error("[dashboard] section degraded:", err);
+      return fallback;
+    });
+
   const [overview, recommendations, tasks, subjects, inProgress, recent, publicRooms, unread] =
     await Promise.all([
-      getOverview(user.id, 30),
-      getRecommendations(user.id, 4),
-      getTodayTasks(user.id),
-      getSubjectStats(user.id),
-      query<{ id: string; exam_name: string; answered_count: number; total_questions: number }>(
+      safe(getOverview(user.id, 30), {
+        questionsAnswered: 0,
+        accuracy: 0,
+        studyMinutes: 0,
+        streakDays: 0,
+        attemptsCount: 0,
+        avgPercent: 0,
+        bestPercent: 0,
+        trend: [],
+      } satisfies Awaited<ReturnType<typeof getOverview>>),
+      safe(getRecommendations(user.id, 4), [] as Awaited<ReturnType<typeof getRecommendations>>),
+      safe(getTodayTasks(user.id), [] as Awaited<ReturnType<typeof getTodayTasks>>),
+      safe(getSubjectStats(user.id), [] as Awaited<ReturnType<typeof getSubjectStats>>),
+      safe(query<{ id: string; exam_name: string; answered_count: number; total_questions: number }>(
         `SELECT a.id, e.name AS exam_name, a.answered_count, a.total_questions
            FROM exam_attempts a JOIN examinations e ON e.id = a.exam_id
           WHERE a.user_id = ?1 AND a.status = 'in_progress'
           ORDER BY a.started_at DESC LIMIT 2`,
         [user.id],
-      ),
-      query<{ id: string; exam_name: string; score_percent: number; submitted_at: Date; correct_count: number; total_questions: number }>(
+      ), [] as { id: string; exam_name: string; answered_count: number; total_questions: number }[]),
+      safe(query<{ id: string; exam_name: string; score_percent: number; submitted_at: Date; correct_count: number; total_questions: number }>(
         `SELECT a.id, e.name AS exam_name, a.score_percent, a.submitted_at, a.correct_count, a.total_questions
            FROM exam_attempts a JOIN examinations e ON e.id = a.exam_id
           WHERE a.user_id = ?1 AND a.status = 'submitted'
           ORDER BY a.submitted_at DESC LIMIT 4`,
         [user.id],
-      ),
-      query<{ id: string; name: string; participant_count: number; subject_name: string | null }>(
+      ), [] as { id: string; exam_name: string; score_percent: number; submitted_at: Date; correct_count: number; total_questions: number }[]),
+      safe(query<{ id: string; name: string; participant_count: number; subject_name: string | null }>(
         `SELECT r.id, r.name,
                 (SELECT count(*) FROM room_participants p WHERE p.room_id = r.id AND p.status = 'active') AS participant_count,
                 s.name AS subject_name
@@ -61,11 +78,11 @@ export default async function DashboardPage() {
           WHERE r.visibility = 'public' AND r.archived_at IS NULL
           ORDER BY participant_count DESC, r.created_at DESC
           LIMIT 3`,
-      ),
-      query<{ c: number }>(
+      ), [] as { id: string; name: string; participant_count: number; subject_name: string | null }[]),
+      safe(query<{ c: number }>(
         `SELECT count(*) AS c FROM notifications WHERE user_id = ?1 AND read_at IS NULL`,
         [user.id],
-      ),
+      ), [{ c: 0 }]),
     ]);
 
   const doneToday = tasks.filter((t) => t.status === "done").length;
