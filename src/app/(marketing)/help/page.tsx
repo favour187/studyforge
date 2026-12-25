@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, Mail, MessageCircle, ShieldCheck, Sparkles } from "lucide-react";
+import { MobileNav, MARKETING_LINKS } from "@/components/mobile-nav";
 
 export const metadata = {
   title: "Help & support · StudyForge",
@@ -36,6 +37,12 @@ const FAQS: { q: string; a: string }[] = [
 export default function HelpPage() {
   return (
     <div className="min-h-dvh bg-canvas">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[100] focus:rounded-control focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
+      >
+        Skip to content
+      </a>
       <header className="sticky top-0 z-40 border-b border-line bg-canvas/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
           <Link href="/" aria-label="StudyForge home" className="flex items-center gap-2">
@@ -43,6 +50,7 @@ export default function HelpPage() {
             <span className="text-lg font-bold tracking-tight">StudyForge</span>
           </Link>
           <div className="flex items-center gap-2">
+            <MobileNav links={MARKETING_LINKS} />
             <Link href="/login" className="btn btn-ghost hidden sm:inline-flex">
               Log in
             </Link>
@@ -66,7 +74,7 @@ export default function HelpPage() {
           })),
         }) }}
       />
-      <main className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
+      <main id="main-content" className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
         <h1 className="text-3xl font-bold tracking-tight">Help &amp; support</h1>
         <p className="mt-2 text-ink-muted">
       Everything you need to get the best out of StudyForge — and how to reach a human when you need one.

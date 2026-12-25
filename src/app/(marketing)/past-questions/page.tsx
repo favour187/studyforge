@@ -18,7 +18,7 @@ export default async function PastQuestionsHub() {
   return (
     <div className="min-h-dvh bg-canvas">
       <SiteHeader />
-      <main className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+      <main id="main-content" className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
         <h1 className="text-3xl font-bold tracking-tight">Past questions &amp; answers, free</h1>
         <p className="mt-3 max-w-2xl text-ink-muted">
           Real past questions from Nigerian examinations — read a sample with the worked answer for every

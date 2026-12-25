@@ -13,6 +13,8 @@ import {
   CheckCircle2,
 } from "lucide-react";
 
+import { MobileNav, MARKETING_LINKS } from "@/components/mobile-nav";
+
 const EXAMS = [
   { slug: "jamb", name: "JAMB / UTME", note: "4 subjects · 2 hours" },
   { slug: "waec", name: "WAEC", note: "9 subjects · full papers" },
@@ -119,6 +121,12 @@ function Logo({ compact = false }: { compact?: boolean }) {
 export default function LandingPage() {
   return (
     <div className="min-h-dvh bg-canvas">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[100] focus:rounded-control focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
+      >
+        Skip to content
+      </a>
       {/* ------------------------------------------------------------ header */}
       <header className="sticky top-0 z-40 border-b border-line bg-canvas/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
@@ -137,6 +145,7 @@ export default function LandingPage() {
             </a>
           </nav>
           <div className="flex items-center gap-2">
+            <MobileNav links={MARKETING_LINKS} />
             <Link
               href="/login"
               className="btn btn-ghost hidden sm:inline-flex"
@@ -162,7 +171,7 @@ export default function LandingPage() {
           inLanguage: "en-NG",
         }) }}
       />
-      <main>
+      <main id="main-content">
         {/* ---------------------------------------------------------- hero */}
         <section className="relative overflow-hidden">
           {/* restrained decorative field — no heavy gradients */}

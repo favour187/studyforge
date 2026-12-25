@@ -35,14 +35,14 @@ export default async function LibraryHub() {
   return (
     <div className="min-h-dvh bg-canvas">
       <SiteHeader />
-      <main className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+      <main id="main-content" className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
         <h1 className="text-3xl font-bold tracking-tight">The books library</h1>
         <p className="mt-3 max-w-2xl text-ink-muted">
           Every text prescribed for the Nigerian exams, in one place — with a free study guide for each: what it is
           about, the characters and facts examiners actually test, and where to read the book legally. Public-domain
           classics (Shakespeare, older poems) can be read right here.
         </p>
-        {byExam.entries().map(([exam, list]) => (
+        {[...byExam.entries()].map(([exam, list]) => (
           <section key={exam} className="mt-10">
             <h2 className="text-lg font-bold">{EXAM_LABEL[exam] ?? exam.toUpperCase()}</h2>
             <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

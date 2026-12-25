@@ -87,13 +87,12 @@ export function passwordResetEmail(opts: {
 }): { subject: string; text: string; html: string } {
   const subject = "Reset your StudyForge password";
   const text = [
-    `Hello ${opts.displayName},`,
+    `Hi ${opts.displayName},`,
     "",
     "A password reset was requested for your StudyForge account.",
-    opts.resetUrl,
+    `Reset password: ${opts.resetUrl}`,
     "",
-    `The link expires in ${opts.expiresInMinutes} minutes and works once.`,
-    "If this wasn't you, ignore this email — your password is unchanged.",
+    `This link expires in ${opts.expiresInMinutes} minutes and works once. If this wasn't you, no action is needed — your password is unchanged.`,
     "",
     "— StudyForge",
   ].join("\n");
@@ -110,7 +109,7 @@ export function passwordResetEmail(opts: {
       <div style="background:#fff;border:1px solid #E2E8F0;border-radius:16px;padding:24px;margin-top:16px">
         <h1 style="margin:0 0 12px;font-size:17px">Reset your password</h1>
         <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#334155">
-          A password reset was requested for your account. Choose a new one below.
+          We received a request to reset your password. Set a new one below.
         </p>
         <a href="${escape(opts.resetUrl)}"
            style="display:inline-block;background:#4338CA;color:#fff;text-decoration:none;padding:11px 18px;border-radius:10px;font-weight:600;font-size:14px">

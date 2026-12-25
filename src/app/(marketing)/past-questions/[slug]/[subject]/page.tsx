@@ -38,7 +38,7 @@ export default async function SubjectPastQuestionsPage({ params }: Params) {
   return (
     <div className="min-h-dvh bg-canvas">
       <SiteHeader />
-      <main className="mx-auto max-w-4xl px-4 py-12 sm:px-6">
+      <main id="main-content" className="mx-auto max-w-4xl px-4 py-12 sm:px-6">
         <Link href={`/past-questions/${exam.slug}`} className="text-sm font-medium text-ink-muted hover:text-ink">
           ← {exam.name}
         </Link>

@@ -81,28 +81,27 @@ function digestSubject(c: DigestContent): string {
 
 /** Plain-text body: readable in any mail client, links copyable. */
 function digestText(c: DigestContent): string {
-  const lines: string[] = [`Hello ${c.displayName},`, ""];
+  const lines: string[] = [`Hi ${c.displayName},`, ""];
   if (c.tasksToday.length) {
-    lines.push("TODAY'S PLAN");
+    lines.push("Today's plan:");
     for (const t of c.tasksToday) {
       const time = t.start_time ? ` at ${t.start_time.slice(0, 5)}` : "";
-      lines.push(`- ${t.title} (${kindLabel[t.kind] ?? t.kind}${time}, ${t.duration_minutes} min)`);
+      lines.push(`• ${t.title} — ${kindLabel[t.kind] ?? t.kind}${time}, ${t.duration_minutes} min`);
     }
   } else {
-    lines.push("No tasks scheduled for today.");
-    lines.push("- https://studyforge.xyz/exams");
+    lines.push("No tasks scheduled today — a quick drill keeps the streak alive: https://studyforge.xyz/exams");
   }
-  if (c.overdue > 0) lines.push("", `⚠ ${c.overdue} task${c.overdue > 1 ? "s are" : " is"} overdue — clear the oldest first.`);
+  if (c.overdue > 0) lines.push("", `${c.overdue} task${c.overdue > 1 ? "s are" : " is"} overdue — start with the oldest.`);
   if (c.attempts7d > 0 && c.lastScore != null) {
-    lines.push("", `Last week you sat ${c.attempts7d} paper${c.attempts7d > 1 ? "s" : ""}; your most recent score was ${c.lastScore}%.`);
+    lines.push("", `Last 7 days: ${c.attempts7d} paper${c.attempts7d > 1 ? "s" : ""} sat · latest score ${c.lastScore}%.`);
   }
   if (c.unread.length) {
-    lines.push("", "UNREAD NOTIFICATIONS");
-    for (const n of c.unread) lines.push(`- ${n.title}: ${n.body.slice(0, 120)}`);
+    lines.push("", "Unread:");
+    for (const n of c.unread) lines.push(`• ${n.title} — ${n.body.slice(0, 100)}`);
   }
-  lines.push("", "Open StudyForge: https://studyforge.xyz", "");
-  lines.push("You get one of these emails a day. Turn it off anytime in Settings → Preferences.");
-  lines.push("", "— StudyForge");
+  lines.push("", "Open StudyForge: https://studyforge.xyz");
+  lines.push("One email a day · turn off in Settings → Preferences.", "");
+  lines.push("— StudyForge");
   return lines.join("\n");
 }
 
@@ -122,7 +121,7 @@ function digestHtml(c: DigestContent): string {
         )
         .join("")
     : `<tr><td style="padding:7px 0;font-size:14px;color:#334155">
-         No tasks scheduled today.</td></tr>`;
+         No tasks today — a quick drill keeps the streak alive: <a href="https://studyforge.xyz/exams" style="color:#4338CA">studyforge.xyz/exams</a></td></tr>`;
   const unreadRows = c.unread.length
     ? `<h3 style="margin:18px 0 6px;font-size:14px">Unread notifications</h3>` +
       c.unread
@@ -147,7 +146,7 @@ function digestHtml(c: DigestContent): string {
     <div style="font-size:20px;font-weight:700;color:#4338CA">StudyForge</div>
     <div style="background:#fff;border:1px solid #E2E8F0;border-radius:16px;padding:24px;margin-top:16px">
       <h1 style="margin:0 0 4px;font-size:17px">${esc(digestSubject(c))}</h1>
-      <p style="margin:0 0 14px;font-size:13px;color:#64748B">Hello ${esc(c.displayName)}, here is today's plan.</p>
+      <p style="margin:0 0 14px;font-size:13px;color:#64748B">Hi ${esc(c.displayName)}, here's your day.</p>
       <table style="width:100%;border-collapse:collapse">${taskRows}</table>
       ${overdueNote}
       ${scoreNote}
