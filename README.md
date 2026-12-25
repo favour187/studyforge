@@ -118,3 +118,5 @@ Claim nothing as live until the deployed URL has been tested end to end.
 ## Licence
 
 Private project — all rights reserved.
+
+Built by Favour Onilamo.
