@@ -317,7 +317,7 @@ export function AnalyticsClient() {
                       {t.subjectName} · {t.correct}/{t.answered} correct
                     </p>
                   </div>
-                  <Badge tone="success">{Math.round(t.accuracy * 100)}%</Badge>
+                  <Badge tone="success">{Math.round(t.accuracy)}%</Badge>
                 </li>
               ))}
             </ul>
