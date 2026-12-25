@@ -132,7 +132,7 @@ export default function LandingPage() {
       <PublicOnly>
         <header className="sticky top-0 z-40 border-b border-line bg-canvas/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <Link href="/" aria-label="StudyForge home">
+          <Link href="/">
             <Logo />
           </Link>
           <nav className="hidden items-center gap-7 text-sm font-medium text-ink-muted md:flex" aria-label="Primary">

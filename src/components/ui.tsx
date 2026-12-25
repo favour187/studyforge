@@ -531,7 +531,7 @@ export function ProgressBar({
       aria-valuenow={Math.round(clamp)}
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-label={label}
+      aria-label={label ?? "Progress"}
     >
       <div
         className={cn("h-full rounded-full transition-[width] duration-500 ease-out", colors[tone])}

@@ -47,8 +47,8 @@ export default function HelpPage() {
       <PublicOnly>
         <header className="sticky top-0 z-40 border-b border-line bg-canvas/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <Link href="/" aria-label="StudyForge home" className="flex items-center gap-2">
-            <span className="grid h-7 w-7 place-items-center rounded-lg bg-primary text-sm font-bold text-white">S</span>
+          <Link href="/" className="flex items-center gap-2">
+            <span aria-hidden className="grid h-7 w-7 place-items-center rounded-lg bg-primary text-sm font-bold text-white">S</span>
             <span className="text-lg font-bold tracking-tight">StudyForge</span>
           </Link>
           <div className="flex items-center gap-2">

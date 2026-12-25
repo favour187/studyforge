@@ -339,9 +339,9 @@ export function PlannerClient() {
                                 );
                               }
                             }}
-                            aria-label={`${t.completed ? "Uncomplete" : "Complete"} ${t.title}`}
                             className="flex w-full items-start gap-1.5 rounded-md px-1 py-1 text-left hover:bg-canvas"
                           >
+                            <span className="sr-only">{t.completed ? "Uncomplete: " : "Complete: "}</span>
                             {t.completed ? (
                               <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" aria-hidden />
                             ) : (

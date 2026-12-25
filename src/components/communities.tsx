@@ -172,7 +172,7 @@ export function CommunitiesClient() {
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <h3 className="truncate text-sm font-semibold">{c.name}</h3>
+                    <h2 className="truncate text-sm font-semibold">{c.name}</h2>
                     <Badge tone="neutral">{c.kind}</Badge>
                     {c.joined ? <Badge tone="success">Joined</Badge> : null}
                   </div>

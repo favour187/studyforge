@@ -129,7 +129,7 @@ function NavLinks({ onNavigate, collapsed }: { onNavigate?: () => void; collapse
 function UnreadBadge({ count }: { count: number }) {
   if (count <= 0) return null;
   return (
-    <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[0.5625rem] font-bold text-white">
+    <span aria-hidden="true" className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[0.5625rem] font-bold text-white">
       {count > 99 ? "99+" : count}
     </span>
   );
@@ -246,10 +246,11 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
             <Link
               href="/notifications"
               className="relative rounded-lg p-2 text-ink-muted transition-colors hover:bg-surface hover:text-ink"
-              aria-label={`Notifications${unread > 0 ? ` (${unread} unread)` : ""}`}
+              
             >
               <Bell className="h-[18px] w-[18px]" />
               <UnreadBadge count={unread} />
+              <span className="sr-only">{`Notifications${unread > 0 ? `, ${unread} unread` : ""}`}</span>
             </Link>
 
             <div className="relative" ref={menuRef}>
@@ -259,8 +260,8 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
                 className="flex items-center gap-1 rounded-lg p-1 transition-colors hover:bg-surface"
-                aria-label="Account menu"
               >
+                <span className="sr-only">Account menu</span>
                 <Avatar name={user.displayName} src={user.avatarUrl} size={30} />
               </button>
               {menuOpen && (

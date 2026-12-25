@@ -205,7 +205,7 @@ export function AiCoach({ examHref = "/exams" }: { examHref?: string }) {
                   >
                     <TrendingDown className="h-3 w-3" aria-hidden />
                     {t.topic_name}
-                    <span className="text-danger/70">{t.percent}%</span>
+                    <span className="text-danger">{t.percent}%</span>
                   </button>
                 ))}
               </div>

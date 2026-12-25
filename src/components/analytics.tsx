@@ -193,13 +193,13 @@ export function AnalyticsClient() {
                       <span className="ml-1.5 font-normal text-ink-muted">· {s.examName}</span>
                     </span>
                     <span className="text-ink-muted">
-                      {Math.round(s.accuracy * 100)}% of {s.answered}
+                      {Math.round(s.accuracy)}% of {s.answered}
                     </span>
                   </div>
                   <div
                     className="mt-1.5 h-2 overflow-hidden rounded-full bg-canvas"
                     role="progressbar"
-                    aria-valuenow={Math.round(s.accuracy * 100)}
+                    aria-valuenow={Math.round(s.accuracy)}
                     aria-valuemin={0}
                     aria-valuemax={100}
                     aria-label={`${s.subjectName} accuracy`}
@@ -207,7 +207,7 @@ export function AnalyticsClient() {
                     <div
                       className="h-full rounded-full transition-all"
                       style={{
-                        width: `${Math.max(2, Math.round(s.accuracy * 100))}%`,
+                        width: `${Math.max(2, Math.round(s.accuracy))}%`,
                         background: s.colour || "#7C3AED",
                       }}
                     />
@@ -263,7 +263,7 @@ export function AnalyticsClient() {
                     </span>
                     {r.accuracy !== null ? (
                       <span className="ml-auto shrink-0 text-xs text-ink-muted">
-                        {Math.round(r.accuracy * 100)}%
+                        {Math.round(r.accuracy)}%
                       </span>
                     ) : null}
                   </div>
@@ -294,7 +294,7 @@ export function AnalyticsClient() {
                       {Math.round(t.avgTimeMs / 1000)}s avg
                     </p>
                   </div>
-                  <Badge tone="danger">{Math.round(t.accuracy * 100)}%</Badge>
+                  <Badge tone="danger">{Math.round(t.accuracy)}%</Badge>
                 </li>
               ))}
             </ul>
@@ -407,7 +407,7 @@ function TrendChart({ points }: { points: { day: string; accuracy: number; answe
   const area = `${line} L${x(n - 1).toFixed(1)},${h - pad} L${x(0).toFixed(1)},${h - pad} Z`;
 
   return (
-    <div className="mt-4 overflow-x-auto">
+    <div className="mt-4 overflow-x-auto" tabIndex={0} role="region" aria-label="Accuracy chart">
       <svg
         viewBox={`0 0 ${w} ${h}`}
         className="h-36 w-full min-w-[420px]"
