@@ -13,7 +13,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 
-import { MobileNav, MARKETING_LINKS } from "@/components/mobile-nav";
+import { HeaderActions } from "@/components/site-chrome";
 
 const EXAMS = [
   { slug: "jamb", name: "JAMB / UTME", note: "4 subjects · 2 hours" },
@@ -145,17 +145,7 @@ export default function LandingPage() {
             </a>
           </nav>
           <div className="flex items-center gap-2">
-            <MobileNav links={MARKETING_LINKS} />
-            <Link
-              href="/login"
-              className="btn btn-ghost hidden sm:inline-flex"
-            >
-              Log in
-            </Link>
-            <Link href="/register" className="btn btn-primary">
-              Start free
-              <ArrowRight className="h-4 w-4" aria-hidden />
-            </Link>
+            <HeaderActions />
           </div>
         </div>
       </header>

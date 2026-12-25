@@ -22,10 +22,12 @@ export function MobileNav({
   links,
   loginHref = "/login",
   registerHref = "/register",
+  signedIn = false,
 }: {
   links: MobileNavLink[];
   loginHref?: string;
   registerHref?: string;
+  signedIn?: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
   const panelRef = React.useRef<HTMLDivElement>(null);
@@ -136,20 +138,32 @@ export function MobileNav({
                 ))}
               </ul>
               <div className="mt-3 flex flex-col gap-2 border-t border-line pt-3">
-                <Link
-                  href={loginHref}
-                  className="btn btn-ghost justify-center"
-                  onClick={() => setOpen(false)}
-                >
-                  Log in
-                </Link>
-                <Link
-                  href={registerHref}
-                  className="btn btn-primary justify-center"
-                  onClick={() => setOpen(false)}
-                >
-                  Start free
-                </Link>
+                {signedIn ? (
+                  <Link
+                    href="/dashboard"
+                    className="btn btn-primary justify-center"
+                    onClick={() => setOpen(false)}
+                  >
+                    Go to dashboard
+                  </Link>
+                ) : (
+                  <>
+                    <Link
+                      href={loginHref}
+                      className="btn btn-ghost justify-center"
+                      onClick={() => setOpen(false)}
+                    >
+                      Log in
+                    </Link>
+                    <Link
+                      href={registerHref}
+                      className="btn btn-primary justify-center"
+                      onClick={() => setOpen(false)}
+                    >
+                      Start free
+                    </Link>
+                  </>
+                )}
               </div>
             </nav>
           </div>

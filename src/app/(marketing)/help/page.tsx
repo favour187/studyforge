@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, Mail, MessageCircle, ShieldCheck, Sparkles } from "lucide-react";
-import { MobileNav, MARKETING_LINKS } from "@/components/mobile-nav";
+import { HeaderActions } from "@/components/site-chrome";
 
 export const metadata = {
   title: "Help & support · StudyForge",
@@ -50,14 +50,7 @@ export default function HelpPage() {
             <span className="text-lg font-bold tracking-tight">StudyForge</span>
           </Link>
           <div className="flex items-center gap-2">
-            <MobileNav links={MARKETING_LINKS} />
-            <Link href="/login" className="btn btn-ghost hidden sm:inline-flex">
-              Log in
-            </Link>
-            <Link href="/register" className="btn btn-primary">
-              Start free
-              <ArrowRight className="h-4 w-4" aria-hidden />
-            </Link>
+            <HeaderActions />
           </div>
         </div>
       </header>

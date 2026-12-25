@@ -1,6 +1,34 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { MobileNav, MARKETING_LINKS } from "@/components/mobile-nav";
+import { readSessionToken } from "@/lib/auth";
+
+/**
+ * Header actions for marketing pages. Signed-in visitors get a Dashboard link
+ * instead of Log in / Start free. Only the session cookie's presence is checked
+ * (no database read), so the page stays cheap; an expired cookie just leads to
+ * the dashboard's own login redirect.
+ */
+export async function HeaderActions() {
+  const signedIn = Boolean(await readSessionToken());
+  return (
+    <>
+      <MobileNav links={MARKETING_LINKS} signedIn={signedIn} />
+      {signedIn ? (
+        <Link href="/dashboard" className="btn btn-primary">
+          Dashboard <ArrowRight className="h-4 w-4" aria-hidden />
+        </Link>
+      ) : (
+        <>
+          <Link href="/login" className="btn btn-ghost hidden sm:inline-flex">Log in</Link>
+          <Link href="/register" className="btn btn-primary">
+            Start free <ArrowRight className="h-4 w-4" aria-hidden />
+          </Link>
+        </>
+      )}
+    </>
+  );
+}
 
 /** Shared public-site chrome: header and footer for marketing pages. */
 export function SiteHeader() {
@@ -26,11 +54,7 @@ export function SiteHeader() {
             <Link href="/help" className="transition-colors hover:text-ink">Help</Link>
           </nav>
           <div className="flex items-center gap-2">
-            <MobileNav links={MARKETING_LINKS} />
-            <Link href="/login" className="btn btn-ghost hidden sm:inline-flex">Log in</Link>
-            <Link href="/register" className="btn btn-primary">
-              Start free <ArrowRight className="h-4 w-4" aria-hidden />
-            </Link>
+            <HeaderActions />
           </div>
         </div>
       </header>
