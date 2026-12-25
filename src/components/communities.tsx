@@ -388,7 +388,7 @@ export function CommunityDetail({ slug, currentUserId }: { slug: string; current
           >
             {community.name.slice(0, 1).toUpperCase()}
           </span>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-[12rem] flex-1 basis-[12rem]">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-semibold">{community.name}</h1>
               <Badge tone="neutral">{community.kind}</Badge>
@@ -401,7 +401,7 @@ export function CommunityDetail({ slug, currentUserId }: { slug: string; current
               {community.member_count} members · {community.post_count} posts
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex w-full flex-wrap gap-2 sm:w-auto">
             {community.role === "owner" ? (
               <Badge tone="primary">You own this</Badge>
             ) : (

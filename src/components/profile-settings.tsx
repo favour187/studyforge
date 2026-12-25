@@ -188,7 +188,7 @@ export function ProfileClient() {
           </div>
           <div className="min-w-0 flex-1 pb-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="truncate text-lg font-semibold">{displayName || "Unnamed"}</h2>
+              <h2 className="break-words text-lg font-semibold">{displayName || "Unnamed"}</h2>
               <Badge tone="primary">
                 <Trophy className="h-3 w-3" aria-hidden />
                 {level}
@@ -223,7 +223,7 @@ export function ProfileClient() {
 
       {/* stats */}
       <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
-        <StatTile icon={<Target className="h-4 w-4 text-primary" />} label="Accuracy" value={`${Math.round(s.accuracy * 100)}%`} sub={`${s.answered} answered`} />
+        <StatTile icon={<Target className="h-4 w-4 text-primary" />} label="Accuracy" value={`${Math.round(s.accuracy * 100)}%`} sub={`${s.answered} answered · all time`} />
         <StatTile icon={<BookOpen className="h-4 w-4 text-accent" />} label="Attempts" value={String(s.attempts)} sub={`${Math.round(s.avgPercent)}% avg`} />
         <StatTile icon={<Clock className="h-4 w-4 text-success" />} label="Focus" value={`${Math.round(s.focusMinutes / 60)}h`} sub={`${s.experience} XP`} />
         <StatTile icon={<Bookmark className="h-4 w-4 text-warning" />} label="Bookmarks" value={String(s.bookmarks)} sub="saved questions" />

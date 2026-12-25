@@ -123,7 +123,7 @@ export function ResultClient({
               <p className="text-[0.6875rem] font-semibold uppercase tracking-wider text-ink-muted">
                 {examName}
               </p>
-              <p className="mt-1 text-sm text-ink-muted">Completed just now</p>
+              <p className="mt-1 text-sm text-ink-muted">Attempt summary</p>
             </div>
           </div>
 
