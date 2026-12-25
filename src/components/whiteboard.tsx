@@ -605,6 +605,43 @@ export function Whiteboard({
           ))}
         </div>
 
+        {/* Request strip — sits above the board in normal flow so it never
+            covers the canvas for people who are only watching. */}
+        {writeAccess !== "granted" && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-primary-soft/60 px-3 py-2"
+          >
+            {writeAccess === "requested" ? (
+              <>
+                <p className="flex items-center gap-1.5 text-xs text-ink">
+                  <PenTool className="h-3.5 w-3.5 text-primary" aria-hidden />
+                  Waiting for the host to allow drawing.
+                </p>
+                <button type="button" onClick={onAskWrite} className="btn btn-secondary btn-sm" disabled>
+                  Request sent
+                </button>
+              </>
+            ) : writeAccess === "denied" ? (
+              <>
+                <p className="text-xs text-ink">The host declined. You can still watch and chat.</p>
+                <button type="button" onClick={onAskWrite} className="btn btn-primary btn-sm">
+                  Ask again
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="flex items-center gap-1.5 text-xs text-ink">
+                  <PenTool className="h-3.5 w-3.5 text-primary" aria-hidden />
+                  Viewing only. Ask the host to let you draw.
+                </p>
+                <button type="button" onClick={onAskWrite} className="btn btn-primary btn-sm">
+                  Ask to draw
+                </button>
+              </>
+            )}
+          </div>
+        )}
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
@@ -693,53 +730,6 @@ export function Whiteboard({
           </div>
         )}
 
-        {writeAccess !== "granted" && (
-          <div className="absolute inset-x-0 top-3 z-10 mx-auto w-[min(22rem,calc(100%-1.5rem))] rounded-card border border-line bg-white/95 p-3 text-center shadow-pop backdrop-blur">
-            {writeAccess === "requested" ? (
-              <>
-                <p className="text-sm font-medium">Waiting for the host…</p>
-                <p className="mt-0.5 text-xs text-ink-muted">
-                  You asked to draw. The host has to allow it first.
-                </p>
-                <div className="mt-2.5 flex justify-center gap-2">
-                  <button
-                    type="button"
-                    onClick={onAskWrite}
-                    className="btn btn-secondary btn-sm"
-                    disabled
-                  >
-                    Request sent
-                  </button>
-                </div>
-              </>
-            ) : writeAccess === "denied" ? (
-              <>
-                <p className="text-sm font-medium">The host declined your request</p>
-                <p className="mt-0.5 text-xs text-ink-muted">
-                  You can still read the board and chat. Ask again if you change your mind.
-                </p>
-                <div className="mt-2.5 flex justify-center">
-                  <button type="button" onClick={onAskWrite} className="btn btn-primary btn-sm">
-                    Ask again
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <p className="text-sm font-medium">Viewing only</p>
-                <p className="mt-0.5 text-xs text-ink-muted">
-                  Ask the host for permission and you can draw on this board too.
-                </p>
-                <div className="mt-2.5 flex justify-center">
-                  <button type="button" onClick={onAskWrite} className="btn btn-primary btn-sm">
-                    <PenTool className="h-3.5 w-3.5" aria-hidden />
-                    Ask to draw
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        )}
 
         {visibleOps.length === 0 && !drawing && canEdit && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
