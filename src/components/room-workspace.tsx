@@ -54,6 +54,8 @@ export function RoomWorkspace({
   const [focusOpen, setFocusOpen] = React.useState(false);
   const [degraded, setDegraded] = React.useState(false);
   const [askSent, setAskSent] = React.useState(false);
+  /** Feedback for drawing requests (server rejections, join progress). */
+  const [drawNotice, setDrawNotice] = React.useState<string | null>(null);
   const [teaching, setTeaching] = React.useState<{ heading: string; speech: string; position: number } | null>(null);
   const [classLive, setClassLive] = React.useState(ai?.status === "live");
   const [replaying, setReplaying] = React.useState(false);
@@ -203,6 +205,16 @@ export function RoomWorkspace({
           break;
         }
 
+        case "error": {
+          // Server rejections (e.g. asking to draw before joining) used to be
+          // dropped silently, which left the "Ask to draw" button looking dead.
+          if (msg.code === "forbidden" || msg.code === "bad_op" || msg.code === "not_found") {
+            setDrawNotice(msg.message);
+            setAskSent(false);
+          }
+          break;
+        }
+
         case "write_access": {
           if (msg.room !== roomId) break;
           setState((prev) => ({
@@ -293,9 +305,51 @@ export function RoomWorkspace({
     [roomId, currentUserId],
   );
 
+  // After joining from the board, send the drawing request automatically.
+  React.useEffect(() => {
+    if (!me || canDraw) return;
+    const key = `sf-ask-draw:${roomId}`;
+    if (sessionStorage.getItem(key)) {
+      sessionStorage.removeItem(key);
+      void askWrite();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me?.userId]);
+
   /** Ask the host for permission to draw. Idempotent — the server ignores repeats. */
-  function askWrite() {
-    if (!sendRealtime({ t: "ask_write", room: roomId })) return;
+  async function askWrite() {
+    // Viewers of a public room are not members yet, so the server would reject
+    // the request. Join first (same as the room list does), then ask.
+    if (!me) {
+      setDrawNotice(null);
+      try {
+        const res = await fetch("/api/rooms/join", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code: roomCode }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setDrawNotice(data.error ?? "Could not join this room.");
+          return;
+        }
+        if (data.pending) {
+          setDrawNotice("Your request to join is waiting for the host. You can ask to draw once you are in.");
+          return;
+        }
+        // Reload so the board picks up my membership, then ask automatically.
+        sessionStorage.setItem(`sf-ask-draw:${roomId}`, "1");
+        window.location.reload();
+      } catch {
+        setDrawNotice("Network problem. Check your connection and try again.");
+      }
+      return;
+    }
+    setDrawNotice(null);
+    if (!sendRealtime({ t: "ask_write", room: roomId })) {
+      setDrawNotice("Not connected yet. Try again in a moment.");
+      return;
+    }
     setAskSent(true);
     // Optimistic: flip to `requested` so the button swaps straight away.
     setState((prev) => ({
@@ -563,6 +617,11 @@ export function RoomWorkspace({
         >
           {/* 100dvh keeps the board inside the phone's visible area once the
               mobile browser chrome is accounted for. */}
+          {drawNotice ? (
+            <p role="status" className="border-b border-line bg-warning-soft px-4 py-2 text-xs text-warning">
+              {drawNotice}
+            </p>
+          ) : null}
           <div className="flex h-[max(360px,calc(100dvh-16rem))] flex-col lg:h-[calc(100dvh-13.5rem)]">
             <Whiteboard
               roomId={roomId}
