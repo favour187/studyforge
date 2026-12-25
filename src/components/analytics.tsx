@@ -131,7 +131,7 @@ export function AnalyticsClient() {
       </div>
 
       {/* headline stats */}
-      <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat
           icon={<Target className="h-4 w-4 text-primary" />}
           label="Accuracy"
@@ -177,7 +177,7 @@ export function AnalyticsClient() {
         )}
       </div>
 
-      <div className="mt-6 grid gap-4 lg:grid-cols-2">
+      <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
         {/* subjects */}
         <div className="rounded-card border border-line bg-surface p-5">
           <h2 className="text-sm font-semibold">By subject</h2>
@@ -276,7 +276,7 @@ export function AnalyticsClient() {
       </div>
 
       {/* weak / strong topics */}
-      <div className="mt-6 grid gap-4 lg:grid-cols-2">
+      <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
         <div className="rounded-card border border-line bg-surface p-5">
           <h2 className="text-sm font-semibold text-danger">Topics to work on</h2>
           {weak.length === 0 ? (

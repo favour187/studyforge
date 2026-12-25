@@ -84,7 +84,7 @@ export function ResultClient({
     <div className="mt-4">
       {/* -------------------------------------------------------- score card */}
       <section className="overflow-hidden rounded-card border border-line bg-surface">
-        <div className="grid gap-6 p-5 sm:p-7 lg:grid-cols-[auto_1fr] lg:items-center">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 p-5 sm:p-7 lg:grid-cols-[auto_1fr] lg:items-center">
           <div className="flex items-center gap-5 lg:block">
             <div
               className={cn(
@@ -176,7 +176,7 @@ export function ResultClient({
 
         {/* weak / strong signals */}
         {(weakTopics.length > 0 || strongTopics.length > 0) && (
-          <div className="grid gap-px border-t border-line bg-line sm:grid-cols-2">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-px border-t border-line bg-line sm:grid-cols-2">
             {weakTopics.length > 0 && (
               <div className="bg-surface p-5">
                 <h2 className="flex items-center gap-1.5 text-[0.8125rem] font-semibold uppercase tracking-wider text-danger">
@@ -254,7 +254,7 @@ export function ResultClient({
       </div>
 
       {tab === "overview" ? (
-        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
           <section className="card p-5" aria-labelledby="subj-heading">
             <h2 id="subj-heading" className="text-[0.8125rem] font-semibold uppercase tracking-wider text-ink-muted">
               Subject performance
@@ -330,7 +330,7 @@ export function ResultClient({
               <Lightbulb className="h-4 w-4 text-secondary" aria-hidden />
               What to do next
             </h2>
-            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+            <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
               <div className="rounded-control border border-line bg-canvas p-3.5">
                 <p className="text-sm font-semibold">
                   {weakTopics.length > 0 ? `Drill ${weakTopics[0].topicName}` : "Review every explanation"}

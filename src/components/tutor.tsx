@@ -237,7 +237,7 @@ export function TutorClient({
         </div>
       ) : null}
 
-      <div className="mt-5 grid gap-4 lg:grid-cols-[260px_1fr]">
+      <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[260px_1fr]">
         {/* history */}
         <aside className={cn("lg:block", listOpen ? "block" : "hidden")}>
           <div className="rounded-card border border-line bg-surface p-3">

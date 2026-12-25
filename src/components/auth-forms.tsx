@@ -114,7 +114,7 @@ export function LoginForm() {
   }
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[1fr_1.1fr] lg:items-center">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[1fr_1.1fr] lg:items-center">
       <BrandPanel />
       <div className="mx-auto w-full max-w-md">
         <div className="mb-7">
@@ -223,7 +223,7 @@ export function RegisterForm() {
   }
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[1fr_1.1fr] lg:items-center">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[1fr_1.1fr] lg:items-center">
       <BrandPanel />
       <div className="mx-auto w-full max-w-md">
         <div className="mb-7">
@@ -511,7 +511,7 @@ function AuthShell({
   children: React.ReactNode;
 }) {
   return (
-    <div className="grid gap-8 lg:grid-cols-[1fr_1.1fr] lg:items-center">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[1fr_1.1fr] lg:items-center">
       <BrandPanel />
       <div className="mx-auto w-full max-w-md">
         <div className="mb-7">

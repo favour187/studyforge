@@ -174,7 +174,7 @@ export default function LandingPage() {
             }}
           />
           <div className="relative mx-auto max-w-6xl px-4 pt-14 pb-16 sm:px-6 sm:pt-20 sm:pb-24">
-            <div className="grid items-center gap-12 lg:grid-cols-[1.05fr_1fr]">
+            <div className="grid grid-cols-[minmax(0,1fr)] items-center gap-12 lg:grid-cols-[1.05fr_1fr]">
               <div>
                 <span className="badge badge-primary inline-flex bg-primary-soft text-primary border-primary/15">
                   Built for JAMB · WAEC · NECO · NABTEB · IJMB · JUPEB
@@ -219,7 +219,7 @@ export default function LandingPage() {
                     <span className="badge badge-warning tabular-nums">41:12</span>
                   </div>
 
-                  <div className="grid gap-3 p-4 sm:grid-cols-[1fr_auto]">
+                  <div className="grid grid-cols-[minmax(0,1fr)] gap-3 p-4 sm:grid-cols-[1fr_auto]">
                     <div className="rounded-control border border-line bg-surface p-3.5">
                       <p className="text-[0.6875rem] font-semibold uppercase tracking-wider text-ink-muted">
                         Question 24
@@ -375,7 +375,7 @@ export default function LandingPage() {
             </p>
           </div>
 
-          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {FEATURES.map((f) => {
               const Icon = f.icon;
               const tone =
@@ -400,7 +400,7 @@ export default function LandingPage() {
         {/* ------------------------------------------------------ how it works */}
         <section id="how" className="border-y border-line bg-surface">
           <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-            <div className="grid gap-10 lg:grid-cols-[0.9fr_1.1fr] lg:items-center">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-[0.9fr_1.1fr] lg:items-center">
               <div>
                 <h2 className="text-2xl font-semibold sm:text-3xl">Three steps to a better score</h2>
                 <p className="mt-3 text-ink-muted">
@@ -429,7 +429,7 @@ export default function LandingPage() {
 
         {/* ------------------------------------------------------- principles */}
         <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-3">
             {[
               {
                 icon: ShieldCheck,

@@ -89,7 +89,7 @@ export function ExamDetailView({
         </div>
 
         {/* progress summary */}
-        <div className="grid gap-px border-t border-line bg-line sm:grid-cols-3">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-px border-t border-line bg-line sm:grid-cols-3">
           <div className="bg-canvas px-5 py-3.5">
             <p className="text-[0.6875rem] font-semibold uppercase tracking-wider text-ink-muted">
               Questions attempted
@@ -140,7 +140,7 @@ export function ExamDetailView({
           description="Question banks for this examination are being loaded."
         />
       ) : (
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {subjects.map((s) => {
             const acc =
               (s.answered_count ?? 0) > 0

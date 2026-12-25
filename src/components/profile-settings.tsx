@@ -222,7 +222,7 @@ export function ProfileClient() {
       </div>
 
       {/* stats */}
-      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+      <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
         <StatTile icon={<Target className="h-4 w-4 text-primary" />} label="Accuracy" value={`${Math.round(s.accuracy * 100)}%`} sub={`${s.answered} answered`} />
         <StatTile icon={<BookOpen className="h-4 w-4 text-accent" />} label="Attempts" value={String(s.attempts)} sub={`${Math.round(s.avgPercent)}% avg`} />
         <StatTile icon={<Clock className="h-4 w-4 text-success" />} label="Focus" value={`${Math.round(s.focusMinutes / 60)}h`} sub={`${s.experience} XP`} />
@@ -235,7 +235,7 @@ export function ProfileClient() {
       <div className="mt-6 rounded-card border border-line bg-surface p-5">
         <h3 className="text-sm font-semibold">Edit details</h3>
         <div className="mt-4 space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
             <Field label="Display name" htmlFor="pf-name">
               <Input id="pf-name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={60} />
             </Field>
@@ -304,7 +304,7 @@ export function ProfileClient() {
             </p>
           </Field>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
             <Field label="Academic level" htmlFor="pf-level">
               <Select id="pf-level" value={academicLevel} onChange={(e) => setAcademicLevel(e.target.value)}>
                 <option value="">Not set</option>
@@ -665,7 +665,7 @@ export function SettingsClient() {
             <Alert tone="success">Preferences saved.</Alert>
           </div>
         ) : null}
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
           <Field label="Language" htmlFor="st-locale">
             <Select id="st-locale" value={locale} onChange={(e) => setLocale(e.target.value)}>
               <option value="en-NG">English (Nigeria)</option>
@@ -754,7 +754,7 @@ export function SettingsClient() {
             <Alert tone="success">Password updated — other sessions were signed out.</Alert>
           </div>
         ) : null}
-        <div className="mt-4 grid gap-4 sm:grid-cols-3">
+        <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-3">
           <Field label="Current password" htmlFor="pw-cur">
             <Input
               id="pw-cur"

@@ -255,7 +255,7 @@ export function PlannerClient() {
         </div>
       ) : null}
 
-      <div className="mt-5 grid gap-3 sm:grid-cols-3">
+      <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
         <StatCard
           icon={<CheckCircle2 className="h-4 w-4 text-success" />}
           label="Tasks done"
@@ -276,7 +276,7 @@ export function PlannerClient() {
         />
       </div>
 
-      <div className="mt-6 grid gap-4 lg:grid-cols-3">
+      <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-3">
         {/* week */}
         <div className="lg:col-span-2">
           <div className="mb-2.5 flex items-center justify-between">
@@ -290,7 +290,7 @@ export function PlannerClient() {
               </Button>
             </div>
           </div>
-          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-7">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2 xl:grid-cols-7">
             {days.map((d) => {
               const key = iso(d);
               const dayTasks = taskByDay.get(key) ?? [];
@@ -600,7 +600,7 @@ function CreatePlanModal({
         <Field label="Plan name" htmlFor="pl-name">
           <Input id="pl-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
         </Field>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
           <Field label="Start date" htmlFor="pl-start">
             <Input
               id="pl-start"
@@ -713,7 +713,7 @@ function AddTaskModal({
             maxLength={160}
           />
         </Field>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
           <Field label="Type" htmlFor="t-kind">
             <Select id="t-kind" value={kind} onChange={(e) => setKind(e.target.value)}>
               <option value="read">Read</option>

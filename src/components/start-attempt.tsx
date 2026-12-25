@@ -163,7 +163,7 @@ export function StartAttemptModal({
 
         <fieldset>
           <legend className="label">Mode</legend>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {MODES.map((m) => {
               const active = mode === m.id;
               const Icon = m.icon;
@@ -218,7 +218,7 @@ export function StartAttemptModal({
           </div>
         </fieldset>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
           <Field
             label="Number of questions"
             htmlFor="count"

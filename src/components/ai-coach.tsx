@@ -153,7 +153,7 @@ export function AiCoach({ examHref = "/exams" }: { examHref?: string }) {
       ) : null}
 
       {insights ? (
-        <div className="mt-4 grid gap-5 lg:grid-cols-2">
+        <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-2">
           {/* ------------------------------------------------ weak areas */}
           <div>
             <h3 className="flex items-center gap-2 text-sm font-semibold">

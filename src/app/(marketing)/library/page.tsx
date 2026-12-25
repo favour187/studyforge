@@ -45,7 +45,7 @@ export default async function LibraryHub() {
         {[...byExam.entries()].map(([exam, list]) => (
           <section key={exam} className="mt-10">
             <h2 className="text-lg font-bold">{EXAM_LABEL[exam] ?? exam.toUpperCase()}</h2>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {list.map((t) => (
                 <Link
                   key={t.id}

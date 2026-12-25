@@ -115,7 +115,7 @@ export function RoomsClient({ displayName }: { displayName: string }) {
             <GraduationCap className="h-4 w-4 text-accent" aria-hidden />
             AI teacher classes — live and upcoming
           </h2>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
             {classes.slice(0, 4).map((c) => {
               const live = c.status === "live";
               const when = live
@@ -169,7 +169,7 @@ export function RoomsClient({ displayName }: { displayName: string }) {
       </div>
 
       {loading ? (
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="skeleton h-28 rounded-card" />
           ))}
@@ -193,7 +193,7 @@ export function RoomsClient({ displayName }: { displayName: string }) {
             }
           />
         ) : (
-          <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+          <ul className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
             {mine.map((r) => (
               <li key={r.id}>
                 <Link
@@ -245,7 +245,7 @@ export function RoomsClient({ displayName }: { displayName: string }) {
           }
         />
       ) : (
-        <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+        <ul className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
           {pub.map((r) => (
             <li key={r.id} className="card p-4">
               <div className="flex items-start justify-between gap-2">
@@ -403,7 +403,7 @@ function CreateRoomModal({
 
         <fieldset>
           <legend className="label">Who can join?</legend>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">
             {[
               { id: "private", label: "Private", note: "Only people with the code", icon: Lock },
               { id: "public", label: "Public", note: "Listed for anyone to discover", icon: Globe },

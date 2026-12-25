@@ -25,7 +25,7 @@ export default async function PastQuestionsHub() {
           subject, then practise the full paper inside the timed CBT simulator with instant marking and
           a subject-by-subject breakdown.
         </p>
-        <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {exams.map((e) => (
             <Link
               key={e.id}

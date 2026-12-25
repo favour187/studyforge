@@ -133,7 +133,7 @@ export function CommunitiesClient() {
       </div>
 
       {loading ? (
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
           {[0, 1, 2].map((i) => (
             <div key={i} className="skeleton h-32 rounded-card" />
           ))}
@@ -155,7 +155,7 @@ export function CommunitiesClient() {
           }
         />
       ) : (
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
           {list.map((c) => (
             <Link
               key={c.id}

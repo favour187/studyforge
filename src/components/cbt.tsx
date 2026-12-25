@@ -324,7 +324,7 @@ export function CbtSession({ attemptId }: { attemptId: string }) {
         </div>
       ) : null}
 
-      <div className="grid gap-5 lg:grid-cols-[1fr_260px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[1fr_260px]">
         {/* ------------------------------------------------------------ paper */}
         <section className="min-w-0" aria-label="Current question">
           <article className="card p-5 sm:p-6">

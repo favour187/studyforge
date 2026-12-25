@@ -66,7 +66,7 @@ export default async function ExamsPage() {
           <h2 id="resume-heading" className="text-[0.8125rem] font-semibold uppercase tracking-wider text-ink-muted">
             Continue where you stopped
           </h2>
-          <div className="mt-2.5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-2.5 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {inProgress.map((a) => (
               <Link
                 key={a.id}
@@ -97,7 +97,7 @@ export default async function ExamsPage() {
         <h2 id="catalogue-heading" className="text-[0.8125rem] font-semibold uppercase tracking-wider text-ink-muted">
           Available examinations
         </h2>
-        <div className="mt-2.5 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-2.5 grid grid-cols-[minmax(0,1fr)] gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
           {exams.map((exam) => (
             <Link
               key={exam.id}

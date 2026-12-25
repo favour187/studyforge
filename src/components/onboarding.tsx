@@ -191,7 +191,7 @@ export function OnboardingFlow({ displayName }: { displayName: string }) {
 
       {/* Step 1 — track */}
       {step === 0 && (
-        <div className="grid gap-2.5 sm:grid-cols-2">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5 sm:grid-cols-2">
           {TRACKS.map((t) => {
             const active = tracks.includes(t.id);
             return (
@@ -234,7 +234,7 @@ export function OnboardingFlow({ displayName }: { displayName: string }) {
               Loading available examinations…
             </div>
           ) : (
-            <div className="grid gap-2.5 sm:grid-cols-2">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5 sm:grid-cols-2">
               {exams.map((e) => {
                 const active = examIds.includes(e.id);
                 return (

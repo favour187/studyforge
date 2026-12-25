@@ -220,7 +220,7 @@ export function SubjectPracticePanel({
             on real {subject.name} past questions{subject.years ? ` (${subject.years})` : ""} so it feels
             like the actual exam. Always labelled AI-generated; the real bank stays untouched.
           </p>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
             <label className="block">
               <span className="text-sm font-medium">Questions</span>
               <select
