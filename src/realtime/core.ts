@@ -83,6 +83,18 @@ import type {
   PersistedWbOp,
 } from "./types";
 
+/**
+ * D1 returns datetime('now') columns as "YYYY-MM-DD HH:MM:SS" strings (UTC, no
+ * zone), while Neon returns Date objects. Normalise both so the room never
+ * crashes on a string timestamp (that 500'd any room with chat history).
+ */
+function dbDate(v: Date | string | null | undefined): Date {
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? new Date(0) : v;
+  const s = String(v ?? "");
+  const d = new Date(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(s) ? `${s.replace(" ", "T")}Z` : s);
+  return Number.isNaN(d.getTime()) ? new Date(0) : d;
+}
+
 export type Connection = {
   id: string;
   userId: string;
@@ -204,20 +216,20 @@ export async function loadRoomState(roomId: string, userId: string): Promise<Roo
           joined_at: p.joined_at,
         });
       }
-      participants = [...byUser.values()].sort((a, b) => a.joined_at.getTime() - b.joined_at.getTime());
+      participants = [...byUser.values()].sort((a, b) => dbDate(a.joined_at).getTime() - dbDate(b.joined_at).getTime());
 
       messages = [...messages, ...extras.messages.map((m) => ({
         ...m,
         kind: m.kind as RoomMessage["kind"],
         payload: (m.payload ?? {}) as Record<string, unknown>,
       }))]
-        .sort((a, b) => b.created_at.getTime() - a.created_at.getTime())
+        .sort((a, b) => dbDate(b.created_at).getTime() - dbDate(a.created_at).getTime())
         .slice(0, 60);
 
       ops = [...ops, ...extras.events.map((e) => ({
         ...e,
         payload: (e.payload ?? {}) as Record<string, unknown>,
-      }))].sort((a, b) => a.created_at.getTime() - b.created_at.getTime()).slice(-3000);
+      }))].sort((a, b) => dbDate(a.created_at).getTime() - dbDate(b.created_at).getTime()).slice(-3000);
     }
   }
 
@@ -253,13 +265,13 @@ export async function loadRoomState(roomId: string, userId: string): Promise<Roo
         kind: m.kind,
         body: m.body,
         payload: m.payload ?? {},
-        createdAt: m.created_at.toISOString(),
+        createdAt: dbDate(m.created_at).toISOString(),
       }))
       .reverse(),
     whiteboard: ops.map((o) => ({
       ...(o.payload as unknown as WbOp),
       seq: o.seq,
-      at: o.created_at.toISOString(),
+      at: dbDate(o.created_at).toISOString(),
     })),
     focusedQuestionId: room.focused_question_id,
     focusedQuestion,
@@ -438,7 +450,7 @@ export async function handleMessage(
         kind: raw.kind ?? "text",
         body,
         payload: raw.payload ?? {},
-        createdAt: row.created_at.toISOString(),
+        createdAt: dbDate(row.created_at).toISOString(),
         tempId: raw.tempId,
       };
 
