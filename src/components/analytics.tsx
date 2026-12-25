@@ -135,7 +135,7 @@ export function AnalyticsClient() {
         <Stat
           icon={<Target className="h-4 w-4 text-primary" />}
           label="Accuracy"
-          value={`${Math.round(overview.accuracy * 100)}%`}
+          value={`${Math.round(overview.accuracy)}%`}
           sub={`${overview.questionsAnswered} questions answered`}
         />
         <Stat

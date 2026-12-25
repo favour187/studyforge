@@ -231,6 +231,10 @@ export function PlannerClient() {
     );
   }
 
+  const endDate = plan.end_date ? new Date(plan.end_date) : null;
+  const endLabel =
+    endDate && !Number.isNaN(endDate.getTime()) ? endDate.toLocaleDateString() : null;
+
   return (
     <div className="mx-auto max-w-6xl">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -238,7 +242,7 @@ export function PlannerClient() {
           <h1 className="text-2xl font-semibold">{plan.name}</h1>
           <p className="mt-1 text-sm text-ink-muted">
             Started {relativeTime(plan.start_date)}
-            {plan.end_date ? ` · ends ${new Date(plan.end_date).toLocaleDateString()}` : ""} · goal{" "}
+            {endLabel ? ` · ends ${endLabel}` : ""} · goal{" "}
             {Math.round(plan.goal_minutes / 60)}h/week
           </p>
         </div>

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, Mail, MessageCircle, ShieldCheck, Sparkles } from "lucide-react";
 import { HeaderActions } from "@/components/site-chrome";
+import { PageMain, PublicOnly } from "@/components/marketing-frame";
 
 export const metadata = {
   title: "Help & support · StudyForge",
@@ -43,7 +44,8 @@ export default function HelpPage() {
       >
         Skip to content
       </a>
-      <header className="sticky top-0 z-40 border-b border-line bg-canvas/85 backdrop-blur-md">
+      <PublicOnly>
+        <header className="sticky top-0 z-40 border-b border-line bg-canvas/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
           <Link href="/" aria-label="StudyForge home" className="flex items-center gap-2">
             <span className="grid h-7 w-7 place-items-center rounded-lg bg-primary text-sm font-bold text-white">S</span>
@@ -54,6 +56,7 @@ export default function HelpPage() {
           </div>
         </div>
       </header>
+      </PublicOnly>
 
       <script
         type="application/ld+json"
@@ -67,7 +70,7 @@ export default function HelpPage() {
           })),
         }) }}
       />
-      <main id="main-content" className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
+      <PageMain className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
         <h1 className="text-3xl font-bold tracking-tight">Help &amp; support</h1>
         <p className="mt-2 text-ink-muted">
       Everything you need to get the best out of StudyForge — and how to reach a human when you need one.
@@ -125,9 +128,10 @@ export default function HelpPage() {
             StudyForge AI reads the chat and the board and writes a summary with the key formulas and your next steps.
           </p>
         </section>
-      </main>
+      </PageMain>
 
-      <footer className="border-t border-line bg-surface">
+      <PublicOnly>
+        <footer className="border-t border-line bg-surface">
         <div className="mx-auto flex max-w-3xl flex-col gap-2 px-4 py-6 text-xs text-ink-muted sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <p>© {new Date().getFullYear()} StudyForge. All rights reserved.</p>
           <p>
@@ -135,6 +139,7 @@ export default function HelpPage() {
           </p>
         </div>
       </footer>
+      </PublicOnly>
     </div>
   );
 }

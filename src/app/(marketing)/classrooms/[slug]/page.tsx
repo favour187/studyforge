@@ -5,6 +5,7 @@ import { SiteHeader, SiteFooter } from "@/components/site-chrome";
 import { ClassroomPlayer } from "@/components/classroom-player";
 import { getClassroom, getSegments, getQuestions, countView } from "@/lib/classrooms";
 import { getCurrentUser } from "@/lib/auth";
+import { PageMain, PublicOnly } from "@/components/marketing-frame";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -35,8 +36,10 @@ export default async function ClassroomPage({ params }: Props) {
 
   return (
     <div className="min-h-dvh bg-canvas">
-      <SiteHeader />
-      <main id="main-content" className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
+      <PublicOnly>
+        <SiteHeader />
+      </PublicOnly>
+      <PageMain className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
         <Link href="/classrooms" className="text-sm font-medium text-ink-muted transition-colors hover:text-ink">
           ← AI classrooms
         </Link>
@@ -64,8 +67,10 @@ export default async function ClassroomPage({ params }: Props) {
           </Link>
           . Your teacher is AI — always double-check important exam facts against your syllabus.
         </p>
-      </main>
-      <SiteFooter />
+      </PageMain>
+      <PublicOnly>
+        <SiteFooter />
+      </PublicOnly>
     </div>
   );
 }

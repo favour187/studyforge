@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import { HeaderActions } from "@/components/site-chrome";
+import { PageMain, PublicOnly } from "@/components/marketing-frame";
 
 const EXAMS = [
   { slug: "jamb", name: "JAMB / UTME", note: "4 subjects · 2 hours" },
@@ -128,7 +129,8 @@ export default function LandingPage() {
         Skip to content
       </a>
       {/* ------------------------------------------------------------ header */}
-      <header className="sticky top-0 z-40 border-b border-line bg-canvas/85 backdrop-blur-md">
+      <PublicOnly>
+        <header className="sticky top-0 z-40 border-b border-line bg-canvas/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
           <Link href="/" aria-label="StudyForge home">
             <Logo />
@@ -149,6 +151,7 @@ export default function LandingPage() {
           </div>
         </div>
       </header>
+      </PublicOnly>
 
       <script
         type="application/ld+json"
@@ -161,7 +164,7 @@ export default function LandingPage() {
           inLanguage: "en-NG",
         }) }}
       />
-      <main id="main-content">
+      <PageMain>
         {/* ---------------------------------------------------------- hero */}
         <section className="relative overflow-hidden">
           {/* restrained decorative field — no heavy gradients */}
@@ -492,10 +495,11 @@ export default function LandingPage() {
             </div>
           </div>
         </section>
-      </main>
+      </PageMain>
 
       {/* ---------------------------------------------------------- footer */}
-      <footer className="border-t border-line bg-surface">
+      <PublicOnly>
+        <footer className="border-t border-line bg-surface">
         <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
           <div className="flex flex-col gap-8 sm:flex-row sm:items-start sm:justify-between">
             <div className="max-w-sm">
@@ -538,6 +542,7 @@ export default function LandingPage() {
           </div>
         </div>
       </footer>
+      </PublicOnly>
     </div>
   );
 }

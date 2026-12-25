@@ -90,11 +90,11 @@ export type SubjectStat = {
 
 export async function getSubjectStats(userId: string): Promise<SubjectStat[]> {
   return query<SubjectStat>(
-    `SELECT s.id AS subject_id, s.name AS subject_name, e.name AS exam_name, s.colour,
+    `SELECT s.id AS "subjectId", s.name AS "subjectName", e.name AS "examName", s.colour,
             count(*) AS answered,
             count(*) FILTER (WHERE qa.is_correct = 1) AS correct,
             round(100.0 * count(*) FILTER (WHERE qa.is_correct = 1) / nullif(count(*), 0)) AS accuracy,
-            max(qa.created_at) AS last_practised
+            max(qa.created_at) AS "lastPractised"
        FROM question_attempts qa
        JOIN subjects s ON s.id = qa.subject_id
        JOIN examinations e ON e.id = s.exam_id
@@ -117,11 +117,11 @@ export type TopicStat = {
 
 export async function getTopicStats(userId: string, limit = 40): Promise<TopicStat[]> {
   return query<TopicStat>(
-    `SELECT t.id AS topic_id, t.name AS topic_name, s.name AS subject_name,
+    `SELECT t.id AS "topicId", t.name AS "topicName", s.name AS "subjectName",
             count(*) AS answered,
             count(*) FILTER (WHERE qa.is_correct = 1) AS correct,
             round(100.0 * count(*) FILTER (WHERE qa.is_correct = 1) / nullif(count(*), 0)) AS accuracy,
-            round(coalesce(avg(qa.time_spent_ms), 0)) AS avg_time_ms
+            round(coalesce(avg(qa.time_spent_ms), 0)) AS "avgTimeMs"
        FROM question_attempts qa
        JOIN topics t ON t.id = qa.topic_id
        JOIN subjects s ON s.id = qa.subject_id

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { SiteHeader, SiteFooter } from "@/components/site-chrome";
 import { listPublicExams } from "@/lib/public-bank";
+import { PageMain, PublicOnly } from "@/components/marketing-frame";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -17,8 +18,10 @@ export default async function PastQuestionsHub() {
   const exams = await listPublicExams();
   return (
     <div className="min-h-dvh bg-canvas">
-      <SiteHeader />
-      <main id="main-content" className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+      <PublicOnly>
+        <SiteHeader />
+      </PublicOnly>
+      <PageMain className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
         <h1 className="text-3xl font-bold tracking-tight">Past questions &amp; answers, free</h1>
         <p className="mt-3 max-w-2xl text-ink-muted">
           Real past questions from Nigerian examinations — read a sample with the worked answer for every
@@ -44,8 +47,10 @@ export default async function PastQuestionsHub() {
             </Link>
           ))}
         </div>
-      </main>
-      <SiteFooter />
+      </PageMain>
+      <PublicOnly>
+        <SiteFooter />
+      </PublicOnly>
     </div>
   );
 }

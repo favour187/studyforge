@@ -386,9 +386,9 @@ export function TutorClient({
             </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.6875rem] text-ink-muted">
               <span>
-                Model:{" "}
+                Mode:{" "}
                 <span className="font-medium text-ink">
-                  {status?.configured ? status.provider : "built-in tutor"}
+                  {status?.configured ? "StudyForge AI" : "built-in tutor"}
                 </span>
               </span>
               <span>·</span>

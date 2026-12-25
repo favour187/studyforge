@@ -118,13 +118,17 @@ export function RoomsClient({ displayName }: { displayName: string }) {
           <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
             {classes.slice(0, 4).map((c) => {
               const live = c.status === "live";
+              const startsAt = c.startsAt ? new Date(c.startsAt.replace(" ", "T") + "Z") : null;
+              const validStart = startsAt && !Number.isNaN(startsAt.getTime()) ? startsAt : null;
               const when = live
                 ? "Live now"
-                : `Starts ${new Date(c.startsAt.replace(" ", "T") + "Z").toLocaleTimeString([], {
-                    hour: "numeric",
-                    minute: "2-digit",
-                    timeZone: "Africa/Lagos",
-                  })}`;
+                : validStart
+                  ? `Starts ${validStart.toLocaleTimeString([], {
+                      hour: "numeric",
+                      minute: "2-digit",
+                      timeZone: "Africa/Lagos",
+                    })}`
+                  : "Schedule to be confirmed";
               return (
                 <Link
                   key={c.id}

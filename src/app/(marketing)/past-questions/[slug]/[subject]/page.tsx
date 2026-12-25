@@ -5,6 +5,7 @@ import { ArrowRight } from "lucide-react";
 import { SiteHeader, SiteFooter } from "@/components/site-chrome";
 import { SampleQuestions } from "../sample-questions";
 import { getPublicExam, getPublicSubject, listPublicSubjects, samplePublicQuestions } from "@/lib/public-bank";
+import { PageMain, PublicOnly } from "@/components/marketing-frame";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -37,8 +38,10 @@ export default async function SubjectPastQuestionsPage({ params }: Params) {
 
   return (
     <div className="min-h-dvh bg-canvas">
-      <SiteHeader />
-      <main id="main-content" className="mx-auto max-w-4xl px-4 py-12 sm:px-6">
+      <PublicOnly>
+        <SiteHeader />
+      </PublicOnly>
+      <PageMain className="mx-auto max-w-4xl px-4 py-12 sm:px-6">
         <Link href={`/past-questions/${exam.slug}`} className="text-sm font-medium text-ink-muted hover:text-ink">
           ← {exam.name}
         </Link>
@@ -91,8 +94,10 @@ export default async function SubjectPastQuestionsPage({ params }: Params) {
               </Link>
             ))}
         </div>
-      </main>
-      <SiteFooter />
+      </PageMain>
+      <PublicOnly>
+        <SiteFooter />
+      </PublicOnly>
     </div>
   );
 }

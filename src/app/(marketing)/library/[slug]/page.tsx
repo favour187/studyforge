@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { SiteHeader, SiteFooter } from "@/components/site-chrome";
 import { NoCopy } from "@/components/no-copy";
 import { getLibraryText } from "@/lib/library";
+import { PageMain, PublicOnly } from "@/components/marketing-frame";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -60,8 +61,10 @@ export default async function LibraryTextPage({ params }: Props) {
 
   return (
     <div className="min-h-dvh bg-canvas">
-      <SiteHeader />
-      <main id="main-content" className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
+      <PublicOnly>
+        <SiteHeader />
+      </PublicOnly>
+      <PageMain className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
         <Link href="/library" className="text-sm font-medium text-ink-muted transition-colors hover:text-ink">
           ← Books library
         </Link>
@@ -139,8 +142,10 @@ export default async function LibraryTextPage({ params }: Props) {
           StudyForge hosts full texts only for works in the public domain. For copyrighted books, buy the original —
           it supports the authors who write Nigerian stories.
         </p>
-      </main>
-      <SiteFooter />
+      </PageMain>
+      <PublicOnly>
+        <SiteFooter />
+      </PublicOnly>
     </div>
   );
 }

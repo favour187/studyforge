@@ -334,7 +334,7 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
                     )}
                   >
                     <Icon className="h-5 w-5" strokeWidth={active ? 2.2 : 1.9} />
-                    {item.label.split(" ")[0]}
+                    {item.href === "/rooms" ? "Rooms" : item.label.split(" ")[0]}
                   </Link>
                 </li>
               );
