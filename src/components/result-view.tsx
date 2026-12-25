@@ -54,6 +54,7 @@ export function ResultClient({
   passScore,
   previousBest,
   durationMinutes,
+  submittedAt,
 }: {
   examName: string;
   attemptId: string;
@@ -62,6 +63,7 @@ export function ResultClient({
   passScore: number;
   previousBest: number | null;
   durationMinutes: number;
+  submittedAt?: string | null;
 }) {
   const [tab, setTab] = React.useState<"overview" | "review">("overview");
   const [filter, setFilter] = React.useState<"all" | "wrong" | "skipped">("all");
@@ -123,7 +125,9 @@ export function ResultClient({
               <p className="text-[0.6875rem] font-semibold uppercase tracking-wider text-ink-muted">
                 {examName}
               </p>
-              <p className="mt-1 text-sm text-ink-muted">Attempt summary</p>
+              <p className="mt-1 text-sm text-ink-muted">
+                {submittedAt ? `Submitted ${relativeTime(submittedAt)}` : "Attempt summary"}
+              </p>
             </div>
           </div>
 

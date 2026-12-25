@@ -5,6 +5,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { queryOne } from "@/lib/db";
 import { loadResult, loadReview, type AttemptRow } from "@/lib/attempts";
 import { ResultClient } from "@/components/result-view";
+import { parseDbTime } from "@/lib/utils";
 import { ButtonLink, Badge } from "@/components/ui";
 import { ArrowLeft, RotateCcw } from "lucide-react";
 
@@ -77,6 +78,7 @@ export default async function ResultPage({ params }: { params: Promise<{ attempt
       <ResultClient
         examName={exam?.name ?? "Examination"}
         attemptId={attemptId}
+        submittedAt={parseDbTime(attempt.submitted_at)?.toISOString() ?? null}
         result={{
           ...result,
           timeUsedSeconds: result.timeUsedSeconds ?? 0,

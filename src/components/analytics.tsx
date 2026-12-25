@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { Button, ButtonLink, Badge, EmptyState, Spinner, Alert, Tabs } from "@/components/ui";
-import { cn, relativeTime } from "@/lib/utils";
+import { cn, parseDbTime, relativeTime } from "@/lib/utils";
 import { TrendingUp, Target, Flame, Clock, ArrowRight, Lightbulb, AlertTriangle, Award } from "lucide-react";
 
 type Overview = {
@@ -368,7 +368,7 @@ export function AnalyticsClient() {
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{h.exam_name}</p>
                     <p className="text-[0.6875rem] text-ink-muted">
-                      {h.mode} · {h.correct_count}/{h.total_questions} · {relativeTime(h.submitted_at)}
+                      {h.mode} · {h.correct_count}/{h.total_questions} · {parseDbTime(h.submitted_at) ? relativeTime(parseDbTime(h.submitted_at) as Date) : "—"}
                     </p>
                   </div>
                   <ArrowRight className="h-4 w-4 shrink-0 text-ink-faint" aria-hidden />

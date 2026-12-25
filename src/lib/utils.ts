@@ -71,3 +71,17 @@ export function clamp(n: number, min: number, max: number): number {
 export function isoDate(d: Date = new Date()): string {
   return d.toISOString().slice(0, 10);
 }
+
+/**
+ * Parse a timestamp coming from D1/SQLite. `datetime('now')` stores UTC as
+ * "YYYY-MM-DD HH:MM:SS" with no zone, which JS would read as local time.
+ * Returns null for anything that does not parse, so callers can hide the
+ * value instead of printing "Invalid Date".
+ */
+export function parseDbTime(value: string | Date | null | undefined): Date | null {
+  if (!value) return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  const iso = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value) ? `${value.replace(" ", "T")}Z` : value;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : d;
+}

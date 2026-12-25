@@ -101,6 +101,7 @@ export default async function SubjectPage({
               >
                 {accuracy === null ? "—" : `${accuracy}%`}
               </p>
+              <p className="text-xs text-ink-muted">This subject · all time</p>
             </div>
           </div>
         </div>
