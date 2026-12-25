@@ -5,7 +5,7 @@ import { ArrowRight } from "lucide-react";
 import { SiteHeader, SiteFooter } from "@/components/site-chrome";
 import { SampleQuestions } from "../sample-questions";
 import { getPublicExam, getPublicSubject, listPublicSubjects, samplePublicQuestions } from "@/lib/public-bank";
-import { PageMain, PublicOnly } from "@/components/marketing-frame";
+import { PageMain, PublicOnly, SignedInOnly } from "@/components/marketing-frame";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -75,9 +75,16 @@ export default async function SubjectPastQuestionsPage({ params }: Params) {
             Timed like the real paper, marked instantly, with an AI tutor that walks you through every
             question you get wrong. Free.
           </p>
-          <Link href="/register" className="btn btn-primary mt-4 inline-flex items-center gap-1.5">
-            Start practising free <ArrowRight className="h-4 w-4" aria-hidden />
-          </Link>
+          <PublicOnly>
+            <Link href="/register" className="btn btn-primary mt-4 inline-flex items-center gap-1.5">
+              Start practising free <ArrowRight className="h-4 w-4" aria-hidden />
+            </Link>
+          </PublicOnly>
+          <SignedInOnly>
+            <Link href={`/exams/${slug}/${subjectSlug}`} className="btn btn-primary mt-4 inline-flex items-center gap-1.5">
+              Practise {subject.name} <ArrowRight className="h-4 w-4" aria-hidden />
+            </Link>
+          </SignedInOnly>
         </section>
 
         <h2 className="mt-12 text-xl font-semibold">Other {exam.name} subjects</h2>

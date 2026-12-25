@@ -33,6 +33,12 @@ export async function MarketingFrame({ children }: { children: React.ReactNode }
   return <>{children}</>;
 }
 
+/** Renders its children only for signed-in app users (e.g. a Dashboard link). */
+export async function SignedInOnly({ children }: { children: React.ReactNode }) {
+  if (await appViewer()) return <>{children}</>;
+  return null;
+}
+
 /** Renders its children only for signed-out visitors (public header/footer). */
 export async function PublicOnly({ children }: { children: React.ReactNode }) {
   if (await appViewer()) return null;

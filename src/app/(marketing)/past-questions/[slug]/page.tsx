@@ -5,7 +5,7 @@ import { ArrowRight } from "lucide-react";
 import { SiteHeader, SiteFooter } from "@/components/site-chrome";
 import { SampleQuestions } from "./sample-questions";
 import { getPublicExam, listPublicSubjects, samplePublicQuestions } from "@/lib/public-bank";
-import { PageMain, PublicOnly } from "@/components/marketing-frame";
+import { PageMain, PublicOnly, SignedInOnly } from "@/components/marketing-frame";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -99,9 +99,16 @@ export default async function ExamPastQuestionsPage({ params }: Params) {
             Create a free account to sit {exam.name} papers in the CBT simulator: real timing, question
             navigation, review flags, instant marking and a subject-by-subject breakdown of where you stand.
           </p>
-          <Link href="/register" className="btn btn-primary mt-4 inline-flex items-center gap-1.5">
-            Start practising free <ArrowRight className="h-4 w-4" aria-hidden />
-          </Link>
+          <PublicOnly>
+            <Link href="/register" className="btn btn-primary mt-4 inline-flex items-center gap-1.5">
+              Start practising free <ArrowRight className="h-4 w-4" aria-hidden />
+            </Link>
+          </PublicOnly>
+          <SignedInOnly>
+            <Link href={`/exams/${slug}`} className="btn btn-primary mt-4 inline-flex items-center gap-1.5">
+              Practise {exam.name} <ArrowRight className="h-4 w-4" aria-hidden />
+            </Link>
+          </SignedInOnly>
         </section>
       </PageMain>
       <PublicOnly>

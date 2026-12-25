@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 
 import { HeaderActions } from "@/components/site-chrome";
-import { PageMain, PublicOnly } from "@/components/marketing-frame";
+import { PageMain, PublicOnly, SignedInOnly } from "@/components/marketing-frame";
 
 const EXAMS = [
   { slug: "jamb", name: "JAMB / UTME", note: "4 subjects · 2 hours" },
@@ -192,19 +192,29 @@ export default function LandingPage() {
                   live study rooms with a shared whiteboard, an AI tutor that explains instead of
                   handing you answers, and analytics that tell you what to study next.
                 </p>
-                <div className="mt-8 flex flex-wrap items-center gap-3">
-                  <Link href="/register" className="btn btn-primary btn-lg">
-                    Create your free account
-                    <ArrowRight className="h-4 w-4" aria-hidden />
-                  </Link>
-                  <Link href="/login" className="btn btn-secondary btn-lg">
-                    I already have an account
-                  </Link>
-                </div>
-                <p className="mt-4 flex items-center gap-1.5 text-xs text-ink-muted">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-success" aria-hidden />
-                  Free to start · No card required · Works on low-end phones
-                </p>
+                <PublicOnly>
+                  <div className="mt-8 flex flex-wrap items-center gap-3">
+                    <Link href="/register" className="btn btn-primary btn-lg">
+                      Create your free account
+                      <ArrowRight className="h-4 w-4" aria-hidden />
+                    </Link>
+                    <Link href="/login" className="btn btn-secondary btn-lg">
+                      I already have an account
+                    </Link>
+                  </div>
+                  <p className="mt-4 flex items-center gap-1.5 text-xs text-ink-muted">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-success" aria-hidden />
+                    Free to start · No card required · Works on low-end phones
+                  </p>
+                </PublicOnly>
+                <SignedInOnly>
+                  <div className="mt-8 flex flex-wrap items-center gap-3">
+                    <Link href="/dashboard" className="btn btn-primary btn-lg">
+                      Go to your dashboard
+                      <ArrowRight className="h-4 w-4" aria-hidden />
+                    </Link>
+                  </div>
+                </SignedInOnly>
               </div>
 
               {/* Product preview, built from real UI primitives */}
@@ -347,7 +357,7 @@ export default function LandingPage() {
                 </p>
               </div>
               <Link
-                href="/register"
+                href="/past-questions"
                 className="btn btn-secondary"
               >
                 Browse the question bank
@@ -410,10 +420,18 @@ export default function LandingPage() {
                   No complicated setup. Answer a few questions during onboarding and StudyForge
                   builds your first practice plan.
                 </p>
-                <Link href="/register" className="btn btn-primary mt-6">
-                  Get started
-                  <ArrowRight className="h-4 w-4" aria-hidden />
-                </Link>
+                <PublicOnly>
+                  <Link href="/register" className="btn btn-primary mt-6">
+                    Get started
+                    <ArrowRight className="h-4 w-4" aria-hidden />
+                  </Link>
+                </PublicOnly>
+                <SignedInOnly>
+                  <Link href="/dashboard" className="btn btn-primary mt-6">
+                    Go to your dashboard
+                    <ArrowRight className="h-4 w-4" aria-hidden />
+                  </Link>
+                </SignedInOnly>
               </div>
               <ol className="space-y-4">
                 {STEPS.map((s) => (
@@ -480,18 +498,28 @@ export default function LandingPage() {
               <p className="mx-auto mt-3 max-w-xl text-[#cbd5e1]">
                 Join StudyForge free, pick your examination, and see exactly where you stand today.
               </p>
-              <div className="mt-7 flex flex-wrap justify-center gap-3">
-                <Link href="/register" className="btn btn-primary btn-lg">
-                  Create free account
-                  <ArrowRight className="h-4 w-4" aria-hidden />
-                </Link>
-                <Link
-                  href="/login"
-                  className="btn btn-lg border border-white/25 bg-white/10 text-white hover:bg-white/15"
-                >
-                  Log in
-                </Link>
-              </div>
+              <PublicOnly>
+                <div className="mt-7 flex flex-wrap justify-center gap-3">
+                  <Link href="/register" className="btn btn-primary btn-lg">
+                    Create free account
+                    <ArrowRight className="h-4 w-4" aria-hidden />
+                  </Link>
+                  <Link
+                    href="/login"
+                    className="btn btn-lg border border-white/25 bg-white/10 text-white hover:bg-white/15"
+                  >
+                    Log in
+                  </Link>
+                </div>
+              </PublicOnly>
+              <SignedInOnly>
+                <div className="mt-7 flex flex-wrap justify-center gap-3">
+                  <Link href="/dashboard" className="btn btn-primary btn-lg">
+                    Go to your dashboard
+                    <ArrowRight className="h-4 w-4" aria-hidden />
+                  </Link>
+                </div>
+              </SignedInOnly>
             </div>
           </div>
         </section>
