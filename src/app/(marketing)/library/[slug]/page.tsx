@@ -61,8 +61,11 @@ export default async function LibraryTextPage({ params }: Props) {
   return (
     <div className="min-h-dvh bg-canvas">
       <SiteHeader />
-      <main className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
-        <p className="text-xs font-semibold uppercase tracking-wide text-accent">
+      <main id="main-content" className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
+        <Link href="/library" className="text-sm font-medium text-ink-muted transition-colors hover:text-ink">
+          ← Books library
+        </Link>
+        <p className="mt-4 text-xs font-semibold uppercase tracking-wide text-accent">
           {t.category} · {t.exam_slug.toUpperCase()} {t.year_from === t.year_to ? t.year_from : `${t.year_from}–${t.year_to}`}
         </p>
         <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">{t.title}</h1>

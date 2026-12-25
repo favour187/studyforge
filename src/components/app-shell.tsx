@@ -304,7 +304,15 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
           </div>
         </header>
 
-        <main className="flex-1 px-4 pb-24 pt-5 sm:px-6 lg:pb-10">{children}</main>
+        <main id="main-content" className="flex-1 px-4 pb-24 pt-5 sm:px-6 lg:pb-10">
+          <a
+            href="#main-content"
+            className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[100] focus:rounded-control focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
+          >
+            Skip to content
+          </a>
+          {children}
+        </main>
 
         {/* mobile bottom nav */}
         <nav

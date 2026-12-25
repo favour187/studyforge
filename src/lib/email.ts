@@ -89,13 +89,11 @@ export function passwordResetEmail(opts: {
   const text = [
     `Hello ${opts.displayName},`,
     "",
-    "Someone asked to reset the password on your StudyForge account.",
-    "Open the link below to choose a new one:",
-    "",
+    "A password reset was requested for your StudyForge account.",
     opts.resetUrl,
     "",
-    `This link stops working in ${opts.expiresInMinutes} minutes and can only be used once.`,
-    "If you did not ask for this, you can ignore this message — your password stays as it is.",
+    `The link expires in ${opts.expiresInMinutes} minutes and works once.`,
+    "If this wasn't you, ignore this email — your password is unchanged.",
     "",
     "— StudyForge",
   ].join("\n");
@@ -112,20 +110,19 @@ export function passwordResetEmail(opts: {
       <div style="background:#fff;border:1px solid #E2E8F0;border-radius:16px;padding:24px;margin-top:16px">
         <h1 style="margin:0 0 12px;font-size:17px">Reset your password</h1>
         <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#334155">
-          Hello ${escape(opts.displayName)}, someone asked to reset the password on your
-          StudyForge account. Choose a new one with the button below.
+          A password reset was requested for your account. Choose a new one below.
         </p>
         <a href="${escape(opts.resetUrl)}"
            style="display:inline-block;background:#4338CA;color:#fff;text-decoration:none;padding:11px 18px;border-radius:10px;font-weight:600;font-size:14px">
           Choose a new password
         </a>
         <p style="margin:20px 0 0;font-size:13px;line-height:1.6;color:#64748B">
-          This link stops working in ${opts.expiresInMinutes} minutes and can only be used once.
-          If you did not ask for this, ignore this message — your password stays as it is.
+          The link expires in ${opts.expiresInMinutes} minutes and works once.
+          If this wasn't you, ignore this email.
         </p>
       </div>
       <p style="font-size:12px;color:#94A3B8;margin-top:16px">
-        StudyForge · exam preparation for JAMB, WAEC, NECO, NABTEB, IJMB, JUPEB and Post-UTME
+        StudyForge · exam prep for JAMB, WAEC, NECO & more
       </p>
     </div>
   </body>

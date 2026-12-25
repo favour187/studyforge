@@ -89,7 +89,7 @@ function digestText(c: DigestContent): string {
       lines.push(`- ${t.title} (${kindLabel[t.kind] ?? t.kind}${time}, ${t.duration_minutes} min)`);
     }
   } else {
-    lines.push("No tasks scheduled for today. A quick 15-minute drill keeps the engine warm:");
+    lines.push("No tasks scheduled for today.");
     lines.push("- https://studyforge.xyz/exams");
   }
   if (c.overdue > 0) lines.push("", `⚠ ${c.overdue} task${c.overdue > 1 ? "s are" : " is"} overdue — clear the oldest first.`);
@@ -122,7 +122,7 @@ function digestHtml(c: DigestContent): string {
         )
         .join("")
     : `<tr><td style="padding:7px 0;font-size:14px;color:#334155">
-         Nothing scheduled — a quick 15-minute drill keeps the engine warm.</td></tr>`;
+         No tasks scheduled today.</td></tr>`;
   const unreadRows = c.unread.length
     ? `<h3 style="margin:18px 0 6px;font-size:14px">Unread notifications</h3>` +
       c.unread
@@ -135,11 +135,11 @@ function digestHtml(c: DigestContent): string {
         .join("")
     : "";
   const overdueNote = c.overdue
-    ? `<p style="margin:12px 0 0;font-size:13px;color:#B45309">⚠ ${c.overdue} task${c.overdue > 1 ? "s are" : " is"} overdue — clear the oldest first.</p>`
+    ? `<p style="margin:12px 0 0;font-size:13px;color:#B45309">${c.overdue} task${c.overdue > 1 ? "s are" : " is"} overdue.</p>`
     : "";
   const scoreNote =
     c.attempts7d > 0 && c.lastScore != null
-      ? `<p style="margin:12px 0 0;font-size:13px;color:#334155">Last week: ${c.attempts7d} paper${c.attempts7d > 1 ? "s" : ""} sat, most recent score <strong>${c.lastScore}%</strong>.</p>`
+      ? `<p style="margin:12px 0 0;font-size:13px;color:#334155">Last week: ${c.attempts7d} paper${c.attempts7d > 1 ? "s" : ""} sat, latest score <strong>${c.lastScore}%</strong>.</p>`
       : "";
 
   return `<!doctype html><html lang="en"><body style="margin:0;background:#F8FAFC;font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#0F172A">
@@ -155,7 +155,7 @@ function digestHtml(c: DigestContent): string {
       <a href="https://studyforge.xyz/dashboard" style="display:inline-block;margin-top:18px;background:#4338CA;color:#fff;text-decoration:none;padding:11px 18px;border-radius:10px;font-weight:600;font-size:14px">Open StudyForge</a>
     </div>
     <p style="font-size:12px;color:#94A3B8;margin-top:16px">
-      One email a day, max. Turn it off in Settings → Preferences · support@studyforge.xyz
+      One email a day, max · Settings → Preferences to turn off · support@studyforge.xyz
     </p>
   </div></body></html>`;
 }

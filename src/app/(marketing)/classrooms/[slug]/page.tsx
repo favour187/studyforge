@@ -36,7 +36,10 @@ export default async function ClassroomPage({ params }: Props) {
   return (
     <div className="min-h-dvh bg-canvas">
       <SiteHeader />
-      <main className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
+      <main id="main-content" className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
+        <Link href="/classrooms" className="text-sm font-medium text-ink-muted transition-colors hover:text-ink">
+          ← AI classrooms
+        </Link>
         <p className="text-xs font-semibold uppercase tracking-wide text-accent">
           {classroom.level || "Free AI classroom"} · {classroom.subject}
         </p>
