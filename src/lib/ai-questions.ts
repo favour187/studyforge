@@ -445,21 +445,35 @@ export async function generatePracticeSet(
   }
   questions = questions.slice(0, input.count);
 
-  const setRow = await queryOne<{ id: string }>(
-    `INSERT INTO ai_practice_sets (user_id, exam_id, subject_id, year, total, status)
-     VALUES (?1, ?2, ?3, ?4, ?5, 'active') RETURNING id`,
-    [userId, ctx.examId, ctx.subjectId, ctx.year, input.count],
-  );
-  if (!setRow) throw new Error("insert_failed");
-
-  for (let i = 0; i < questions.length; i++) {
-    await execute(
-      `INSERT INTO ai_practice_questions (set_id, position, stem, options, correct_label, explanation)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6)`,
-      [setRow.id, i + 1, questions[i].stem, JSON.stringify(questions[i].options), questions[i].correctLabel, questions[i].explanation],
+  // Storage can be unavailable (D1 write quota, failover). Any failure here
+  // must not leave a half-written paper behind: the set row is removed
+  // (questions cascade) so no orphan rows are kept, and the caller gets a
+  // typed error it can show honestly instead of a generic 500.
+  let setId: string | null = null;
+  try {
+    const setRow = await queryOne<{ id: string }>(
+      `INSERT INTO ai_practice_sets (user_id, exam_id, subject_id, year, total, status)
+       VALUES (?1, ?2, ?3, ?4, ?5, 'active') RETURNING id`,
+      [userId, ctx.examId, ctx.subjectId, ctx.year, input.count],
     );
+    if (!setRow) throw new Error("insert_failed");
+    setId = setRow.id;
+
+    for (let i = 0; i < questions.length; i++) {
+      await execute(
+        `INSERT INTO ai_practice_questions (set_id, position, stem, options, correct_label, explanation)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)`,
+        [setId, i + 1, questions[i].stem, JSON.stringify(questions[i].options), questions[i].correctLabel, questions[i].explanation],
+      );
+    }
+  } catch (err) {
+    console.error("[ai-practice] storage write failed:", err instanceof Error ? err.message : String(err));
+    if (setId) {
+      await execute(`DELETE FROM ai_practice_sets WHERE id = ?1`, [setId]).catch(() => {});
+    }
+    throw new Error("storage_unavailable");
   }
-  return { setId: setRow.id, generated: questions.length };
+  return { setId, generated: questions.length };
 }
 
 /** Finalise a set: total becomes the number actually written (it may end

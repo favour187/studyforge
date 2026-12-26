@@ -523,7 +523,7 @@ export async function allFailed(sql: string, params: unknown[], originalError: u
 }
 
 const HOT_TABLES =
-  /\b(from|join|into|update|replace\s+into)\s+(users|profiles|sessions|password_reset_tokens|study_rooms|room_participants|room_messages|whiteboard_documents|whiteboard_events|exam_attempts|attempt_answers|question_attempts|rate_limits|communities|community_members|community_posts|post_comments|post_reactions|follows|bookmarks|ai_conversations|ai_messages|ai_insights|study_plans|plan_tasks|study_sessions|reminders|notifications|content_reports|classrooms|lesson_segments|classroom_questions|library_texts)\b/i;
+  /\b(from|join|into|update|replace\s+into)\s+(users|profiles|sessions|password_reset_tokens|study_rooms|room_participants|room_messages|whiteboard_documents|whiteboard_events|exam_attempts|attempt_answers|question_attempts|rate_limits|communities|community_members|community_posts|post_comments|post_reactions|follows|bookmarks|ai_conversations|ai_messages|ai_insights|ai_practice_sets|ai_practice_questions|study_plans|plan_tasks|study_sessions|reminders|notifications|content_reports|classrooms|lesson_segments|classroom_questions|library_texts)\b/i;
 
 /**
  * A D1 read returned zero rows during a failover window. If the statement

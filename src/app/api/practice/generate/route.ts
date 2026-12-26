@@ -35,6 +35,9 @@ export const POST = handler(async (req: NextRequest) => {
     if (err instanceof Error && err.message === "generation_failed") {
       throw new HttpError(502, "The AI could not write good questions this time — please try again.", "generation_failed");
     }
+    if (err instanceof Error && err.message === "storage_unavailable") {
+      throw new HttpError(503, "We could not save your practice paper just now. Please try again in a few minutes.", "storage_unavailable");
+    }
     if (err instanceof Error && err.message === "bad_exam_or_subject") {
       throw new HttpError(400, "That exam or subject does not exist.", "bad_exam_or_subject");
     }
